@@ -104,18 +104,14 @@ class RoomDetailController {
     }
   }
 
-  /// Lấy danh sách đơn hàng trong phòng
+  /// Lấy danh sách đơn hàng trong phòng 100% từ Firestore
   Future<List<OrderModel>> layDanhSachDon(String maPhong) async {
-    if (!FirebaseCoreService.isInitialized) {
-      await Future.delayed(const Duration(milliseconds: 300));
-      return MockData.getOrdersByRoom(maPhong);
-    }
-
     try {
       final snapshot = await _db
           .collection('orders')
           .where('MaPhong', isEqualTo: maPhong)
-          .get();
+          .get()
+          .timeout(const Duration(seconds: 5));
 
       return snapshot.docs
           .map((doc) => OrderModel.fromJson({...doc.data(), 'MaDonHang': doc.id}))

@@ -1,10 +1,12 @@
 // app_admin/lib/features/mock_data_seeder.dart
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:shared/test/mock_data.dart';
 
 class MockDataSeeder {
   static final FirebaseFirestore _db = FirebaseFirestore.instance;
 
   static Future<void> seedAllData() async {
+    await seedMerchants();
     final batch = _db.batch();
 
     // ==========================================
@@ -161,5 +163,99 @@ class MockDataSeeder {
     // Thực thi đẩy toàn bộ lên Firestore trong 1 request duy nhất
     await batch.commit();
     print("=======> MOCK DATA UPLOADED SUCCESSFULLY! <=======");
+  }
+
+  // ==========================================
+  // SEED HUBS: Đẩy danh sách Hub mới lên Firestore
+  // ==========================================
+  static Future<void> seedHubs() async {
+    final batch = _db.batch();
+
+    final hubs = [
+      {
+        'MaHub': 'HUB_CR01',
+        'TenHub': 'Hub KDC Hồng Loan & Nam Cần Thơ',
+        'ViDo': 9.9983,
+        'KinhDo': 105.7445,
+        'BanKinhMacDinh': 500,
+        'DiaChi': 'KDC Hồng Loan, P. Hưng Thạnh, Q. Cái Răng, Cần Thơ',
+        'DangHoatDong': true,
+      },
+      {
+        'MaHub': 'HUB_CR02',
+        'TenHub': 'Hub KCN Hưng Phú 1 (Võ Nguyên Giáp)',
+        'ViDo': 10.0070,
+        'KinhDo': 105.7530,
+        'BanKinhMacDinh': 500,
+        'DiaChi': 'Đại lộ Võ Nguyên Giáp, P. Hưng Phú, Q. Cái Răng',
+        'DangHoatDong': true,
+      },
+      {
+        'MaHub': 'HUB_CR03',
+        'TenHub': 'Hub KCN Hưng Phú 2 (Khu Cảng & Kho Vận)',
+        'ViDo': 10.0150,
+        'KinhDo': 105.7620,
+        'BanKinhMacDinh': 500,
+        'DiaChi': 'Đường Lê Hồng Phong mở rộng, P. Hưng Phú, Q. Cái Răng',
+        'DangHoatDong': true,
+      },
+      {
+        'MaHub': 'HUB_CR04',
+        'TenHub': 'Hub KDC 586 & ĐH Tây Đô',
+        'ViDo': 9.9820,
+        'KinhDo': 105.7480,
+        'BanKinhMacDinh': 500,
+        'DiaChi': 'Đường Trần Chiên, P. Phú Thứ, Q. Cái Răng',
+        'DangHoatDong': true,
+      },
+      {
+        'MaHub': 'HUB_CR05',
+        'TenHub': 'Hub KDC Nam Long (Rìa Hưng Thạnh)',
+        'ViDo': 9.9910,
+        'KinhDo': 105.7550,
+        'BanKinhMacDinh': 500,
+        'DiaChi': 'KDC Nam Long 2, P. Hưng Thạnh, Q. Cái Răng',
+        'DangHoatDong': true,
+      },
+      {
+        'MaHub': 'HUB_CR_SUB1',
+        'TenHub': 'Hub Bến Xe Trung Tâm Cần Thơ',
+        'ViDo': 9.9890,
+        'KinhDo': 105.7380,
+        'BanKinhMacDinh': 500,
+        'DiaChi': 'Khu quy hoạch Bến Xe, P. Hưng Thạnh, Q. Cái Răng',
+        'DangHoatDong': true,
+      },
+    ];
+
+    for (final hub in hubs) {
+      final maHub = hub['MaHub'] as String;
+      // Dùng set với merge=false → ghi đè nếu đã tồn tại
+      batch.set(
+        _db.collection('hubs').doc(maHub),
+        hub,
+        SetOptions(merge: false),
+      );
+      print('📍 Chuẩn bị seed Hub: $maHub – ${hub['TenHub']}');
+    }
+
+    await batch.commit();
+    print("=======> SEED HUBS COMPLETED! 6 hub đã được đẩy lên Firestore <=======");
+  }
+
+  // ==========================================
+  // SEED MERCHANTS: Đẩy danh sách Quán ăn & Thực đơn lên Firestore
+  // ==========================================
+  static Future<void> seedMerchants() async {
+    final batch = _db.batch();
+
+    for (final merchant in MockData.mockMerchants) {
+      final docRef = _db.collection('merchants').doc(merchant.maQuan);
+      batch.set(docRef, merchant.toJson(), SetOptions(merge: true));
+      print('🏪 Chuẩn bị seed Quán: ${merchant.maQuan} – ${merchant.tenQuan}');
+    }
+
+    await batch.commit();
+    print("=======> SEED MERCHANTS COMPLETED! 6 quán ăn đã được đẩy lên Firestore <=======");
   }
 }

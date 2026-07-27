@@ -100,17 +100,30 @@ class LocationHubController {
       );
     }
 
-    // ── Bước 3: Lấy vị trí GPS thật (với timeout 5s) ──
+    // ── Bước 3: Lấy vị trí GPS mới nhất từ thiết bị / máy ảo (dùng forceLocationManager ép máy ảo đọc GPS mới) ──
     try {
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 5),
-        ),
-      ).timeout(const Duration(seconds: 5));
+      Position? position;
+      try {
+        position = await Geolocator.getCurrentPosition(
+          locationSettings: AndroidSettings(
+            accuracy: LocationAccuracy.high,
+            forceLocationManager: true, // 👈 BẮT BUỘC TRÊN MÁY ẢO: Ép Android đọc ngay GPS vừa Set Location
+            timeLimit: const Duration(seconds: 5),
+          ),
+        );
+      } catch (e) {
+        position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.low,
+            timeLimit: Duration(seconds: 5),
+          ),
+        ).catchError((_) async => (await Geolocator.getLastKnownPosition())!);
+      }
 
-      _userLat = position.latitude;
-      _userLng = position.longitude;
+      if (position != null) {
+        _userLat = position.latitude;
+        _userLng = position.longitude;
+      }
 
       // ── Bước 4: Lọc Hub trong bán kính & sắp xếp theo khoảng cách ──
       final nearbyHubs = allHubs.where((hub) {

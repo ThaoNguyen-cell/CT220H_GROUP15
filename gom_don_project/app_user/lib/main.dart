@@ -5,11 +5,14 @@ import 'src/core/app_routes.dart';
 import 'src/core/app_colors.dart';
 import 'src/core/app_text_styles.dart';
 
+import 'src/features/auth/login_controller.dart';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await FirebaseCoreService.initialize(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+  await LoginController.khoiTaoPhienDangNhap();
   runApp(const GomDonUserApp());
 }
 

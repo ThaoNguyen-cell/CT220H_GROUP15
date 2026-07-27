@@ -27,11 +27,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
   int get _soTienTamKhoa => _tongTienMon + _phiShipGoc;
 
   String get _maPhong {
-    // Lấy từ mock rooms hoặc default
-    const hubId = 'HUB001'; // Sẽ đọc từ SharedPrefs trong production
-    return MockData.mockRooms
-        .where((r) => r.maHubGoc == hubId && r.dangGom)
-        .firstOrNull?.maPhong ?? 'PHONG001';
+    if (_cart.currentRoomId != null && _cart.currentRoomId!.isNotEmpty) {
+      return _cart.currentRoomId!;
+    }
+    return MockData.mockRooms.firstOrNull?.maPhong ?? 'PHONG_HUB_CR01_DEFAULT';
   }
 
   Future<void> _datHang() async {

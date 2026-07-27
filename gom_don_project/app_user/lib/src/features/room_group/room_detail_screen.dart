@@ -40,10 +40,24 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
     final maHub = await _controller.layMaHubDaLuu();
     final hub = await _controller.layHubTheoId(maHub);
     final room = await _controller.timHoacTaoPhong(maHub);
+    
+    // Gắn mã phòng hiện tại vào CartController để khi Đặt hàng sẽ lưu đúng phòng này
+    CartController.instance.setRoomId(room.maPhong);
+
     final orders = await _controller.layDanhSachDon(room.maPhong);
+
+    // Tính toán lại thành viên & tổng món trực tiếp từ danh sách đơn
+    final memberCount = orders.map((o) => o.maKhachHang).toSet().length;
+    final itemsCount = orders.fold<int>(0, (sum, o) => sum + o.danhSachMonAn.fold<int>(0, (s, i) => s + i.soLuong));
+
+    final liveRoom = room.copyWith(
+      soThanhVien: memberCount,
+      tongSoMon: itemsCount,
+    );
+
     if (!mounted) return;
     setState(() {
-      _room = room;
+      _room = liveRoom;
       _hub = hub;
       _orders = orders;
       _isLoading = false;

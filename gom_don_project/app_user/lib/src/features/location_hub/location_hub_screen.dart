@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:shared/models/hub_model.dart';
 import 'location_hub_controller.dart';
 import '../../core/app_colors.dart';
 import '../../core/app_routes.dart';
 
-/// Màn hình Định vị & Chọn Hub
-/// - Dùng GPS thật (Geolocator) để xác định vị trí người dùng
-/// - Xếp người dùng vào Hub cố định trong bán kính 500m
-/// - Fallback: hiện toàn bộ Hub nếu GPS không khả dụng
+/// Màn hình Định vị & Chọn Hub (OpenStreetMap + Quản lý Zoom & Định vị + Giả lập 9h30 Nới bán kính)
 class LocationHubScreen extends StatefulWidget {
   const LocationHubScreen({super.key});
 
@@ -19,12 +18,22 @@ class LocationHubScreen extends StatefulWidget {
 class _LocationHubScreenState extends State<LocationHubScreen>
     with SingleTickerProviderStateMixin {
   final _controller = LocationHubController();
+  final _mapController = MapController();
+
   List<HubModel> _nearbyHubs = [];
   HubModel? _selectedHub;
   bool _isLoading = true;
   bool _checkingCache = true;
   LocationStatus _locationStatus = LocationStatus.success;
-  bool _isInRadius = true; // false nếu không có Hub trong 500m (hiện fallback)
+  bool _isInRadius = true;
+
+  double? _userLat;
+  double? _userLng;
+
+  double _currentZoom = 14.5;
+
+  // ── 🔥 GIẢ LẬP KÍCH HOẠT 9H30 NỚI BÁN KÍNH 1000M TRÊN BẢN ĐỒ ──
+  bool _isSimulating9h30 = false;
 
   late final AnimationController _pulseCtrl;
   late final Animation<double> _pulseAnim;
@@ -39,7 +48,6 @@ class _LocationHubScreenState extends State<LocationHubScreen>
     _pulseAnim = Tween<double>(begin: 0.85, end: 1.0).animate(
       CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut),
     );
-    // Dùng addPostFrameCallback để ModalRoute.of(context) sử dụng được
     WidgetsBinding.instance.addPostFrameCallback((_) => _khoiDong());
   }
 
@@ -49,18 +57,17 @@ class _LocationHubScreenState extends State<LocationHubScreen>
     super.dispose();
   }
 
-  /// Khởi động: xóa cache + hỏi quyền vị trí qua dialog tùy chỉnh
+  /// Khởi động: xóa cache + hỏi quyền vị trí
   Future<void> _khoiDong() async {
     if (!mounted) return;
-    await _controller.xoaHubDaLuu(); // Luôn xóa cache cũ mỗi lần đăng nhập
+    await _controller.xoaHubDaLuu();
     setState(() => _checkingCache = false);
 
-    // Hiển thị dialog hỏi vị trí của người dùng
     final wantLocation = await _hienDialogViTri();
     _loadNearbyHubs(useGps: wantLocation);
   }
 
-  /// Dialog hỏi người dùng có muốn chia sẻ vị trí không
+  /// Dialog hỏi người dùng chia sẻ vị trí
   Future<bool> _hienDialogViTri() async {
     final result = await showDialog<bool>(
       context: context,
@@ -132,10 +139,144 @@ class _LocationHubScreenState extends State<LocationHubScreen>
       _locationStatus = result.status;
       _isLoading = false;
       _isInRadius = hasNearbyInRadius;
+      _userLat = result.userLat;
+      _userLng = result.userLng;
+      if (_selectedHub == null && _nearbyHubs.isNotEmpty) {
+        _selectedHub = _nearbyHubs.first;
+      }
     });
+
+    if (_userLat != null && _userLng != null) {
+      try {
+        _mapController.move(LatLng(_userLat!, _userLng!), 14.5);
+      } catch (_) {}
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('🎯 Đã cập nhật GPS mới: ${_userLat!.toStringAsFixed(4)}, ${_userLng!.toStringAsFixed(4)}'),
+          duration: const Duration(seconds: 2),
+          backgroundColor: AppColors.primary,
+        ),
+      );
+    } else if (_selectedHub != null) {
+      try {
+        _mapController.move(LatLng(_selectedHub!.viDo, _selectedHub!.kinhDo), 14.5);
+      } catch (_) {}
+    }
   }
 
-  void _chonHub(HubModel hub) => setState(() => _selectedHub = hub);
+  /// Bay camera tới vị trí của User
+  void _bayDenViTriCuaToi() {
+    if (_userLat != null && _userLng != null) {
+      try {
+        _mapController.move(LatLng(_userLat!, _userLng!), 16.0);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('🎯 Đã căn giữa bản đồ về Vị Trí Của Bạn!'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      } catch (_) {}
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('⚠️ Chưa xác định được GPS vị trí của bạn'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  void _chonHub(HubModel hub) {
+    setState(() => _selectedHub = hub);
+    try {
+      _mapController.move(LatLng(hub.viDo, hub.kinhDo), 15.5);
+    } catch (_) {}
+  }
+
+  void _zoomIn() {
+    setState(() => _currentZoom = (_currentZoom + 1).clamp(3.0, 18.0));
+    try {
+      _mapController.move(_mapController.camera.center, _currentZoom);
+    } catch (_) {}
+  }
+
+  void _zoomOut() {
+    setState(() => _currentZoom = (_currentZoom - 1).clamp(3.0, 18.0));
+    try {
+      _mapController.move(_mapController.camera.center, _currentZoom);
+    } catch (_) {}
+  }
+
+  /// Bật/Tắt Giả Lập Mở Rộng Bán Kính 9h30 (500m ➔ 1000m)
+  void _toogleGiaLap9h30() {
+    setState(() {
+      _isSimulating9h30 = !_isSimulating9h30;
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _isSimulating9h30
+              ? '🔥 Đã kích hoạt Giả lập 9h30: Mở rộng bán kính 1000m (Hiển thị các Hub Giao Nhau!)'
+              : '⏰ Trở về chế độ Trước 9h30: Bán kính mặc định 500m (Các Hub Độc Lập)',
+        ),
+        backgroundColor: _isSimulating9h30 ? Colors.deepOrange : AppColors.primary,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  /// Mở bản đồ TOÀN MÀN HÌNH (Fullscreen Map View)
+  void _moBanDoToanManHinh() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        height: MediaQuery.of(ctx).size.height * 0.88,
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          children: [
+            Container(
+              margin: const EdgeInsets.only(top: 10, bottom: 8),
+              width: 40, height: 5,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.map, color: AppColors.primary),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'Bản đồ Chi tiết Cụm Gom & Vị trí',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: _buildMapViewWidget(height: double.infinity, showFullscreenBtn: false),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _xacNhanHub() async {
     if (_selectedHub == null) {
@@ -150,7 +291,6 @@ class _LocationHubScreenState extends State<LocationHubScreen>
     }
   }
 
-  /// Mở cài đặt hệ thống để user cấp quyền GPS
   Future<void> _moiCaiDat() async {
     await Geolocator.openAppSettings();
   }
@@ -167,15 +307,10 @@ class _LocationHubScreenState extends State<LocationHubScreen>
       backgroundColor: AppColors.background,
       body: Column(
         children: [
-          // ── Header gradient ──
           _buildHeader(),
-
-          // ── Thân: danh sách Hub hoặc trạng thái ──
           Expanded(
             child: _isLoading ? _buildLoadingState() : _buildContent(),
           ),
-
-          // ── Nút xác nhận ──
           _buildConfirmButton(),
         ],
       ),
@@ -195,13 +330,12 @@ class _LocationHubScreenState extends State<LocationHubScreen>
           end: Alignment.bottomRight,
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(20, 56, 20, 24),
+      padding: const EdgeInsets.fromLTRB(20, 56, 20, 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          // Pulse animation trên icon GPS
           ScaleTransition(
             scale: _pulseAnim,
-            child: const Icon(Icons.my_location, color: Colors.white, size: 32),
+            child: const Icon(Icons.my_location, color: Colors.white, size: 30),
           ),
           const SizedBox(width: 12),
           const Expanded(
@@ -212,10 +346,7 @@ class _LocationHubScreenState extends State<LocationHubScreen>
             ),
           ),
           IconButton(
-            onPressed: () async {
-              final want = await _hienDialogViTri();
-              _loadNearbyHubs(useGps: want);
-            },
+            onPressed: () => _loadNearbyHubs(useGps: true),
             icon: const Icon(Icons.refresh, color: Colors.white),
             tooltip: 'Quét lại vị trí GPS',
           ),
@@ -226,7 +357,6 @@ class _LocationHubScreenState extends State<LocationHubScreen>
     );
   }
 
-  /// Chip hiển thị trạng thái GPS ngay dưới tiêu đề
   Widget _buildStatusChip() {
     String label;
     Color color;
@@ -239,7 +369,7 @@ class _LocationHubScreenState extends State<LocationHubScreen>
           color = Colors.green.shade300;
           icon = Icons.gps_fixed;
         } else {
-          label = '📍 GPS hoạt động — Không có Hub trong 500m, chọn thủ công';
+          label = '📍 GPS hoạt động — Chọn Hub gần bạn trên bản đồ';
           color = Colors.orange.shade300;
           icon = Icons.gps_not_fixed;
         }
@@ -293,10 +423,6 @@ class _LocationHubScreenState extends State<LocationHubScreen>
     );
   }
 
-  // ────────────────────────────────────────────
-  // LOADING STATE
-  // ────────────────────────────────────────────
-
   Widget _buildLoadingState() {
     return Center(
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -326,10 +452,6 @@ class _LocationHubScreenState extends State<LocationHubScreen>
     );
   }
 
-  // ────────────────────────────────────────────
-  // CONTENT (sau khi có kết quả)
-  // ────────────────────────────────────────────
-
   Widget _buildContent() {
     switch (_locationStatus) {
       case LocationStatus.serviceDisabled:
@@ -343,17 +465,14 @@ class _LocationHubScreenState extends State<LocationHubScreen>
     }
   }
 
-  // ────────────────────────────────────────────
-  // DANH SÁCH HUB
-  // ────────────────────────────────────────────
-
   Widget _buildHubList() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Label phân biệt: Hub gần / Tất cả Hub
+        _buildMapViewWidget(height: 260),
+
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
           child: Row(children: [
             Icon(
               _isInRadius ? Icons.near_me : Icons.list_alt,
@@ -363,7 +482,7 @@ class _LocationHubScreenState extends State<LocationHubScreen>
             const SizedBox(width: 6),
             Text(
               _isInRadius
-                  ? '${_nearbyHubs.length} Hub gần bạn (trong 500m)'
+                  ? '${_nearbyHubs.length} Hub gần bạn'
                   : 'Tất cả Hub — Chọn Hub gần nhất với bạn',
               style: const TextStyle(
                   color: AppColors.primary,
@@ -373,7 +492,6 @@ class _LocationHubScreenState extends State<LocationHubScreen>
           ]),
         ),
 
-        // ListView Hub
         Expanded(
           child: ListView.builder(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
@@ -382,6 +500,304 @@ class _LocationHubScreenState extends State<LocationHubScreen>
           ),
         ),
       ],
+    );
+  }
+
+  /// Bản đồ OpenStreetMap hiển thị Bán kính Động (500m ➔ 1000m) kèm Toggle Giả lập 9h30
+  Widget _buildMapViewWidget({double height = 260, bool showFullscreenBtn = true}) {
+    final centerLat = _userLat ?? _selectedHub?.viDo ?? (_nearbyHubs.isNotEmpty ? _nearbyHubs.first.viDo : 10.0341);
+    final centerLng = _userLng ?? _selectedHub?.kinhDo ?? (_nearbyHubs.isNotEmpty ? _nearbyHubs.first.kinhDo : 105.7469);
+
+    // ── BÁN KÍNH ĐỘNG TÍNH THEO THỜI GIAN HOẶC GIẢ LẬP ──
+    final currentRadiusMeters = _isSimulating9h30 ? 1000.0 : 500.0;
+
+    return Container(
+      height: height == double.infinity ? null : height,
+      margin: height == double.infinity ? EdgeInsets.zero : const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.12),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Stack(
+          children: [
+            FlutterMap(
+              mapController: _mapController,
+              options: MapOptions(
+                initialCenter: LatLng(centerLat, centerLng),
+                initialZoom: _currentZoom,
+                maxZoom: 18.0,
+                minZoom: 3.0,
+                onPositionChanged: (pos, hasGesture) {
+                  if (hasGesture) {
+                    _currentZoom = pos.zoom;
+                  }
+                },
+                onLongPress: (tapPos, latLng) {
+                  setState(() {
+                    _userLat = latLng.latitude;
+                    _userLng = latLng.longitude;
+                  });
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('📍 Đã cập nhật Vị trí của bạn đến điểm vừa chọn trên bản đồ!'),
+                      backgroundColor: Colors.blue.shade700,
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
+                },
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.gomdon.app_user',
+                ),
+                // Vòng tròn bán kính Hub (CircleLayer ĐỘNG)
+                CircleLayer(
+                  circles: _nearbyHubs.map((hub) {
+                    final isSelected = _selectedHub?.maHub == hub.maHub;
+                    return CircleMarker(
+                      point: LatLng(hub.viDo, hub.kinhDo),
+                      radius: currentRadiusMeters,
+                      useRadiusInMeter: true,
+                      color: _isSimulating9h30
+                          ? Colors.deepOrange.withValues(alpha: 0.22)
+                          : isSelected
+                              ? AppColors.primary.withValues(alpha: 0.22)
+                              : Colors.orange.withValues(alpha: 0.10),
+                      borderColor: _isSimulating9h30
+                          ? Colors.deepOrange
+                          : isSelected
+                              ? AppColors.primary
+                              : Colors.orange.shade400,
+                      borderStrokeWidth: _isSimulating9h30 ? 2.8 : (isSelected ? 2.5 : 1.5),
+                    );
+                  }).toList(),
+                ),
+                // Markers layer
+                MarkerLayer(
+                  markers: [
+                    // MARKER NỔI BẬT CỦA USER
+                    if (_userLat != null && _userLng != null)
+                      Marker(
+                        point: LatLng(_userLat!, _userLng!),
+                        width: 140,
+                        height: 62,
+                        alignment: Alignment.topCenter,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Colors.blue.shade700,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: Colors.white, width: 1.5),
+                                boxShadow: const [
+                                  BoxShadow(color: Colors.black38, blurRadius: 6, offset: Offset(0, 2)),
+                                ],
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.my_location, size: 11, color: Colors.white),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    '📍 Vị trí của bạn',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            ScaleTransition(
+                              scale: _pulseAnim,
+                              child: Container(
+                                width: 22, height: 22,
+                                decoration: BoxDecoration(
+                                  color: Colors.blue.shade600,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white, width: 3),
+                                  boxShadow: const [
+                                    BoxShadow(color: Colors.black45, blurRadius: 6),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    // Markers các Hub
+                    ..._nearbyHubs.map((hub) {
+                      final isSelected = _selectedHub?.maHub == hub.maHub;
+                      return Marker(
+                        point: LatLng(hub.viDo, hub.kinhDo),
+                        width: isSelected ? 130 : 90,
+                        height: 52,
+                        alignment: Alignment.topCenter,
+                        child: GestureDetector(
+                          onTap: () => _chonHub(hub),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: isSelected ? AppColors.primary : Colors.white,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: isSelected ? Colors.white : AppColors.primary,
+                                    width: 1.5,
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2)),
+                                  ],
+                                ),
+                                child: Text(
+                                  hub.tenHub,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: isSelected ? Colors.white : AppColors.primary,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.location_on,
+                                color: isSelected ? AppColors.primary : Colors.redAccent,
+                                size: isSelected ? 26 : 22,
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ],
+            ),
+
+            // 🔥 BADGE ĐỘNG TRÊN BẢN ĐỒ — CHẠM ĐỂ THỬ NỚI BÁN KÍNH 500M ➔ 1000M LÚC 9H30
+            Positioned(
+              top: 10,
+              left: 10,
+              child: GestureDetector(
+                onTap: _toogleGiaLap9h30,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _isSimulating9h30 ? Colors.deepOrange.shade600 : Colors.white.withValues(alpha: 0.95),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: _isSimulating9h30 ? Colors.white : Colors.orange.shade400,
+                      width: 1.5,
+                    ),
+                    boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6)],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _isSimulating9h30 ? Icons.bolt : Icons.access_time_filled,
+                        size: 14,
+                        color: _isSimulating9h30 ? Colors.white : AppColors.primary,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        _isSimulating9h30
+                            ? '🔥 Sau 9h30: Bán kính 1000m (Gộp Hub) ⚡'
+                            : '⏰ Trước 9h30: Bán kính 500m (Chạm để xem Nới 1000m ⚡)',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: _isSimulating9h30 ? Colors.white : AppColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+            // Nút PHÓNG TO MỞ RỘNG toàn màn hình
+            if (showFullscreenBtn)
+              Positioned(
+                top: 10,
+                right: 10,
+                child: GestureDetector(
+                  onTap: _moBanDoToanManHinh,
+                  child: Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 4)],
+                    ),
+                    child: const Icon(Icons.fullscreen, color: AppColors.textPrimary, size: 20),
+                  ),
+                ),
+              ),
+
+            // Bộ nút Định vị + Zoom In/Out
+            Positioned(
+              bottom: 12,
+              right: 12,
+              child: Column(
+                children: [
+                  GestureDetector(
+                    onTap: _zoomIn,
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.vertical(top: Radius.circular(8)),
+                        boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)],
+                      ),
+                      child: const Icon(Icons.add, size: 18, color: AppColors.textPrimary),
+                    ),
+                  ),
+                  const Divider(height: 1, thickness: 1),
+                  GestureDetector(
+                    onTap: _zoomOut,
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.vertical(bottom: Radius.circular(8)),
+                        boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)],
+                      ),
+                      child: const Icon(Icons.remove, size: 18, color: AppColors.textPrimary),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  FloatingActionButton.small(
+                    heroTag: height == double.infinity ? 'fab_fullscreen' : 'fab_map',
+                    onPressed: _bayDenViTriCuaToi,
+                    backgroundColor: Colors.blue.shade600,
+                    foregroundColor: Colors.white,
+                    tooltip: 'Đến vị trí của tôi',
+                    child: const Icon(Icons.my_location, size: 20),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -413,7 +829,6 @@ class _LocationHubScreenState extends State<LocationHubScreen>
           )],
         ),
         child: Row(children: [
-          // Icon Hub
           AnimatedContainer(
             duration: const Duration(milliseconds: 220),
             padding: const EdgeInsets.all(12),
@@ -426,21 +841,20 @@ class _LocationHubScreenState extends State<LocationHubScreen>
           ),
           const SizedBox(width: 14),
 
-          // Thông tin Hub
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(hub.tenHub, style: TextStyle(
               fontWeight: FontWeight.bold, fontSize: 15,
               color: isSelected ? AppColors.primary : AppColors.textPrimary,
             )),
             const SizedBox(height: 4),
-            Text(hub.diaChi, style: const TextStyle(
+            Text(hub.diaChi.isNotEmpty ? hub.diaChi : 'Chưa cập nhật địa chỉ', style: const TextStyle(
                 color: AppColors.textSecondary, fontSize: 12)),
             const SizedBox(height: 6),
             Row(children: [
               const Icon(Icons.straighten, size: 13, color: AppColors.accent),
               const SizedBox(width: 4),
               Text(
-                distM != null ? 'Cách bạn ~$distText' : distText,
+                distM != null ? 'Cách bạn $distText' : distText,
                 style: TextStyle(
                   fontSize: 12,
                   color: distM == null ? AppColors.textHint : AppColors.accent,
@@ -450,22 +864,22 @@ class _LocationHubScreenState extends State<LocationHubScreen>
               const SizedBox(width: 10),
               const Icon(Icons.radar, size: 13, color: AppColors.textHint),
               const SizedBox(width: 3),
-              Text('Bán kính ${hub.banKinhMacDinh}m',
-                style: const TextStyle(fontSize: 11, color: AppColors.textHint)),
+              Text('Bán kính ${_isSimulating9h30 ? 1000 : hub.banKinhMacDinh}m',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: _isSimulating9h30 ? Colors.deepOrange : AppColors.textHint,
+                  fontWeight: _isSimulating9h30 ? FontWeight.bold : FontWeight.normal,
+                ),
+              ),
             ]),
           ])),
 
-          // Check icon
           if (isSelected)
             const Icon(Icons.check_circle, color: AppColors.primary, size: 28),
         ]),
       ),
     );
   }
-
-  // ────────────────────────────────────────────
-  // TRẠNG THÁI LỖI
-  // ────────────────────────────────────────────
 
   Widget _buildPermissionDeniedState() {
     return _buildFallbackWithMessage(
@@ -517,7 +931,6 @@ class _LocationHubScreenState extends State<LocationHubScreen>
   }) {
     return Column(
       children: [
-        // Banner cảnh báo
         Container(
           margin: const EdgeInsets.all(16),
           padding: const EdgeInsets.all(16),
@@ -552,7 +965,6 @@ class _LocationHubScreenState extends State<LocationHubScreen>
           ]),
         ),
 
-        // Phân cách
         if (showHubList && _nearbyHubs.isNotEmpty) ...[
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -578,10 +990,6 @@ class _LocationHubScreenState extends State<LocationHubScreen>
       ],
     );
   }
-
-  // ────────────────────────────────────────────
-  // NÚT XÁC NHẬN
-  // ────────────────────────────────────────────
 
   Widget _buildConfirmButton() {
     return Padding(

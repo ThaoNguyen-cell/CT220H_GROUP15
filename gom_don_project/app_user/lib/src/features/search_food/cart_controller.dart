@@ -8,10 +8,16 @@ class CartController {
   static final CartController instance = CartController._();
 
   MerchantModel? _merchant; // Quán đang đặt
+  String? _currentRoomId;  // Phòng gom đang tham gia
   final Map<String, OrderItem> _items = {}; // maMon → OrderItem
 
   // ── Getters ──────────────────────────────────────
   MerchantModel? get merchant => _merchant;
+  String? get currentRoomId => _currentRoomId;
+
+  void setRoomId(String roomId) {
+    _currentRoomId = roomId;
+  }
 
   List<OrderItem> get items => _items.values.toList();
 

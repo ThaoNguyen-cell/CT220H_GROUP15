@@ -57,6 +57,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
   late Animation<double> _fadeAnim;
   bool _isSeeding     = false;
   bool _isSeedingAuth = false;
+  bool _isSeedingHubs = false;
 
   @override
   void initState() {
@@ -179,6 +180,67 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
       );
     } finally {
       setState(() => _isSeedingAuth = false);
+    }
+  }
+
+  bool _isSeedingMerchants = false;
+
+  // ── Seed Hub mới lên Firestore ──────────────────────────
+  Future<void> _seedHubs() async {
+    setState(() => _isSeedingHubs = true);
+    try {
+      await MockDataSeeder.seedHubs();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              '✅ Đã seed 6 Hub mới tại Cái Răng lên Firestore thành công!'),
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+          duration: Duration(seconds: 5),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('❌ Lỗi seed Hubs: $e'),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      setState(() => _isSeedingHubs = false);
+    }
+  }
+
+  // ── Seed Quán ăn & Thực đơn lên Firestore ──────────────
+  Future<void> _seedMerchants() async {
+    setState(() => _isSeedingMerchants = true);
+    try {
+      await MockDataSeeder.seedMerchants();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              '✅ Đã nạp 6 Quán ăn & Thực đơn lên Firestore thành công!\n'
+              '→ QA001 (Bà Ba), QA002 (Cô Hạnh), QA003 (Tám Liên), QA004 (GongCha), QA005 (Jollibee), QA006 (Huỳnh Hoa)'),
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+          duration: Duration(seconds: 5),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('❌ Lỗi seed Quán ăn: $e'),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      setState(() => _isSeedingMerchants = false);
     }
   }
 
@@ -307,6 +369,14 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
                   const SizedBox(height: 12),
 
                   _buildDevToolCard(),
+                  const SizedBox(height: 12),
+
+                  // Seed Hub mới
+                  _buildSeedHubsCard(),
+                  const SizedBox(height: 12),
+
+                  // Seed Quán Ăn mới
+                  _buildSeedMerchantsCard(),
 
                   const SizedBox(height: 20),
 
@@ -597,6 +667,146 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.red.shade700,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSeedHubsCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.teal.shade50,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.teal.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Icon(Icons.add_location_alt_rounded,
+                color: Colors.teal, size: 20),
+            const SizedBox(width: 8),
+            const Text('Seed Hub mới lên Firestore',
+                style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: Colors.teal)),
+            const Spacer(),
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.teal.shade100,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: const Text('4 HUBS',
+                  style: TextStyle(
+                      color: Colors.teal,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold)),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          Text(
+            'Đẩy 4 Hub khu vực Cờ Đỏ & Bình Thủy lên Firestore:\n'
+            'HUB_CR01 · HUB_CR_SUB1 · HUB_BT01 · HUB_BT_SUB1.',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: ElevatedButton.icon(
+              onPressed: _isSeedingHubs ? null : _seedHubs,
+              icon: _isSeedingHubs
+                  ? const SizedBox(
+                      width: 18, height: 18,
+                      child: CircularProgressIndicator(
+                          color: Colors.white, strokeWidth: 2))
+                  : const Icon(Icons.cloud_upload_rounded, size: 18),
+              label: Text(
+                _isSeedingHubs ? 'Đang seed...' : 'SEED HUBS LÊN FIRESTORE',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.teal.shade700,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSeedMerchantsCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.amber.shade50,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.amber.shade300),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Icon(Icons.storefront_rounded,
+                color: Colors.orange, size: 20),
+            const SizedBox(width: 8),
+            const Text('Seed Quán ăn & Thực đơn lên Firestore',
+                style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: Colors.orange)),
+            const Spacer(),
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade200,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: const Text('6 QUÁN',
+                  style: TextStyle(
+                      color: Colors.brown,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold)),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          Text(
+            'Nạp 6 Quán ăn & Thực đơn phong phú lên Firestore:\n'
+            'Cơm tấm Bà Ba · Bún bò Cô Hạnh · GongCha · Jollibee · Huỳnh Hoa...',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: ElevatedButton.icon(
+              onPressed: _isSeedingMerchants ? null : _seedMerchants,
+              icon: _isSeedingMerchants
+                  ? const SizedBox(
+                      width: 18, height: 18,
+                      child: CircularProgressIndicator(
+                          color: Colors.white, strokeWidth: 2))
+                  : const Icon(Icons.restaurant_menu, size: 18),
+              label: Text(
+                _isSeedingMerchants ? 'Đang nạp Quán...' : 'SEED QUÁN ĂN LÊN FIRESTORE',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange.shade800,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10)),

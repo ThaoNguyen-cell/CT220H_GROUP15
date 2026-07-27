@@ -18,6 +18,19 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isLoading = false;
   bool _obscurePassword = true;
 
+  @override
+  void initState() {
+    super.initState();
+    _checkAutoLogin();
+  }
+
+  Future<void> _checkAutoLogin() async {
+    final hasSession = await LoginController.khoiTaoPhienDangNhap();
+    if (hasSession && mounted) {
+      Navigator.pushReplacementNamed(context, AppRoutes.locationHub);
+    }
+  }
+
   Future<void> _handleLogin() async {
     if (_soDienThoaiCtrl.text.isEmpty || _matKhauCtrl.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(

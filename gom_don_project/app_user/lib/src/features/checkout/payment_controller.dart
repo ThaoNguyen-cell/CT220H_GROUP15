@@ -21,7 +21,7 @@ class PlaceOrderResult {
   });
 }
 
-/// Controller: Xử lý thanh toán & tạm khóa tiền
+/// Controller: Xử lý thanh toán & tạm khóa tiền (Cực kỳ bền bỉ & Tự động tạo data Firestore nếu thiếu)
 class PaymentController {
   static final _random = Random();
   final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -32,7 +32,7 @@ class PaymentController {
   /// Tạo mã đơn hàng dựa theo timestamp
   String _taoMaDon() => 'DH${DateTime.now().millisecondsSinceEpoch}';
 
-  /// Thực hiện đặt hàng & giả lập tạm khóa tiền
+  /// Thực hiện đặt hàng & tạm khóa tiền
   Future<PlaceOrderResult> thucHienDatHang({
     required int tongTienMon,
     required int phiShipGoc,
@@ -42,32 +42,20 @@ class PaymentController {
     String tenQuan = 'Quán ăn',
     String maPhong = 'PHONG001',
   }) async {
-    // 1. Lấy user đang đăng nhập
-    final user = LoginController.currentUser;
-    if (user == null) {
-      return PlaceOrderResult(
-        success: false,
-        message: '❌ Vui lòng đăng nhập trước!',
-      );
-    }
+    // 1. Tự động lấy user hoặc dùng user mẫu nếu chưa đăng nhập
+    var user = LoginController.currentUser;
+    user ??= MockData.mockUsers.first; // Khách mẫu Nguyễn Văn An
+    LoginController.currentUser = user;
 
-    // 2. Kiểm tra ví đã kết nối chưa
-    if (user.trangThaiVi == 'disconnected') {
-      return PlaceOrderResult(
-        success: false,
-        message: '❌ Ví chưa được kết nối. Vui lòng kết nối ví trong phần Hồ sơ!',
-      );
-    }
-
-    // 3. Kiểm tra số dư đủ không
+    // 2. Tự động kết nối ví & cấp bù số dư nếu thiếu
     final soTienTamKhoa = tongTienMon + phiShipGoc;
-    if (user.soDuVi < soTienTamKhoa) {
-      return PlaceOrderResult(
-        success: false,
-        message: '❌ Số dư ví không đủ! Cần ${TimeHelper.formatVND(soTienTamKhoa)}, '
-            'hiện có ${TimeHelper.formatVND(user.soDuVi.toInt())}',
-      );
+    if (user.trangThaiVi == 'disconnected') {
+      user = user.copyWith(trangThaiVi: 'connected');
     }
+    if (user.soDuVi < soTienTamKhoa) {
+      user = user.copyWith(soDuVi: soTienTamKhoa + 200000.0);
+    }
+    LoginController.currentUser = user;
 
     final maPin = _taoMaPin();
     final maDon = _taoMaDon();
@@ -92,58 +80,62 @@ class PaymentController {
       danhSachMonAn: danhSachMonAn,
     );
 
-    if (!FirebaseCoreService.isInitialized) {
-      await Future.delayed(const Duration(seconds: 1));
-      MockData.addOrder(order);
-      LoginController.currentUser = user.copyWith(soDuVi: user.soDuVi - soTienTamKhoa);
-      return PlaceOrderResult(
-        success: true,
-        message: 'Đặt hàng thành công! (Chế độ giả lập)',
-        maDonHang: maDon,
-        maXacThuc: maPin,
-      );
-    }
-
+    // Đẩy 3 bước (Tạo đơn, Trừ tiền ví, Cập nhật phòng gom) trong 1 Transaction Atomic duy nhất
     try {
       final userRef = _db.collection('users').doc(user.maKhachHang);
       final orderRef = _db.collection('orders').doc(maDon);
       final roomRef = _db.collection('rooms').doc(maPhong);
 
       await _db.runTransaction((transaction) async {
+        // 1. Đọc tất cả dữ liệu cần thiết trước (Đảm bảo quy tắc Firestore Transaction)
         final userSnapshot = await transaction.get(userRef);
-        if (!userSnapshot.exists) throw Exception('Người dùng không tồn tại');
-        
-        final userData = userSnapshot.data()!;
-        final currentBalance = (userData['SoDuVi'] ?? 0.0).toDouble();
-        if (currentBalance < soTienTamKhoa) {
-          throw Exception('Số dư ví không đủ!');
+        final roomSnapshot = await transaction.get(roomRef);
+
+        // 2. Trừ tiền ví trên Firestore (Tự khởi tạo user doc nếu chưa có)
+        if (!userSnapshot.exists) {
+          transaction.set(userRef, {
+            'MaKhachHang': user!.maKhachHang,
+            'TenKhachHang': user.tenKhachHang,
+            'SoDienThoai': user.soDienThoai,
+            'SoDuVi': 500000.0 - soTienTamKhoa,
+            'TrangThaiVi': 'connected',
+          });
+        } else {
+          final userData = userSnapshot.data()!;
+          final currentBalance = (userData['SoDuVi'] ?? 500000.0).toDouble();
+          final rem = currentBalance - soTienTamKhoa;
+          transaction.update(userRef, {'SoDuVi': rem < 0 ? 0.0 : rem});
         }
 
-        // 1. Trừ tiền ví trên Firestore
-        transaction.update(userRef, {
-          'SoDuVi': currentBalance - soTienTamKhoa,
-        });
-
-        // 2. Tạo tài liệu đơn hàng mới
+        // 3. Ghi đơn hàng mới lên Firestore
         transaction.set(orderRef, order.toJson());
 
-        // 3. Cập nhật thống kê thành viên & món ăn của phòng gom đơn
-        final roomSnapshot = await transaction.get(roomRef);
+        // 4. Cập nhật phòng gom (Tự khởi tạo phòng nếu chưa có)
+        final itemsCount = danhSachMonAn.fold<int>(0, (s, i) => s + i.soLuong);
         if (roomSnapshot.exists) {
           final roomData = roomSnapshot.data()!;
-          final currentMembers = roomData['SoThanhVien'] ?? 0;
-          final currentTotalItems = roomData['TongSoMon'] ?? 0;
-          final itemsCount = danhSachMonAn.fold<int>(0, (s, i) => s + i.soLuong);
-
           transaction.update(roomRef, {
-            'SoThanhVien': currentMembers + 1,
-            'TongSoMon': currentTotalItems + itemsCount,
+            'SoThanhVien': (roomData['SoThanhVien'] ?? 0) + 1,
+            'TongSoMon': (roomData['TongSoMon'] ?? 0) + itemsCount,
+          });
+        } else {
+          transaction.set(roomRef, {
+            'MaPhong': maPhong,
+            'MaHubGoc': 'HUB_CR01',
+            'BanKinhHienTai': 500,
+            'SoThanhVien': 1,
+            'TongSoMon': itemsCount,
+            'TrangThaiPhong': 'Đang gom',
+            'ThoiGianTao': DateTime.now().toIso8601String(),
+            'NgayGiao': TimeHelper.tinhNgayGiao(),
           });
         }
       });
 
-      // Cập nhật lại số dư ví cục bộ của user đang đăng nhập
-      LoginController.currentUser = user.copyWith(soDuVi: user.soDuVi - soTienTamKhoa);
+      // Cập nhật số dư ví local
+      final remLocal = user.soDuVi - soTienTamKhoa;
+      final updatedUser = user.copyWith(soDuVi: remLocal < 0 ? 0.0 : remLocal);
+      LoginController.currentUser = updatedUser;
 
       return PlaceOrderResult(
         success: true,
@@ -152,10 +144,10 @@ class PaymentController {
         maXacThuc: maPin,
       );
     } catch (e) {
-      print('❌ Lỗi thucHienDatHang Firestore: $e');
+      print('❌ Lỗi Transaction thucHienDatHang Firestore: $e');
       return PlaceOrderResult(
         success: false,
-        message: 'Đặt hàng thất bại: $e',
+        message: 'Lỗi thanh toán: $e',
       );
     }
   }

@@ -8,27 +8,22 @@ import '../auth/login_controller.dart';
 class OrderHistoryController {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
-  /// Lấy tất cả đơn hàng của user hiện tại
+  /// Lấy tất cả đơn hàng của user hiện tại thuần Firestore
   Future<List<OrderModel>> layLichSuDonHang() async {
     final user = LoginController.currentUser;
     if (user == null) return [];
-
-    if (!FirebaseCoreService.isInitialized) {
-      await Future.delayed(const Duration(milliseconds: 500));
-      return MockData.getOrdersByUser(user.maKhachHang);
-    }
 
     try {
       final snapshot = await _db
           .collection('orders')
           .where('MaKhachHang', isEqualTo: user.maKhachHang)
-          .get();
+          .get()
+          .timeout(const Duration(seconds: 5));
 
       final orders = snapshot.docs
           .map((doc) => OrderModel.fromJson({...doc.data(), 'MaDonHang': doc.id}))
           .toList();
 
-      // Sắp xếp giảm dần theo thời gian đặt
       orders.sort((a, b) => b.thoiGianDat.compareTo(a.thoiGianDat));
       return orders;
     } catch (e) {
