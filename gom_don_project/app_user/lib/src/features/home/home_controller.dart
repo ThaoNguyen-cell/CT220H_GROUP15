@@ -77,32 +77,84 @@ class HomeController {
   // PHÒNG GOM ĐƠN
   // ─────────────────────────────────────────────────────────────
 
+  List<String> _getHubAliases(String hubId) {
+    if (hubId == 'HUB001' || hubId == 'HUB_CR01') return ['HUB001', 'HUB_CR01'];
+    if (hubId == 'HUB002' || hubId == 'HUB_CR02') return ['HUB002', 'HUB_CR02'];
+    if (hubId == 'HUB003' || hubId == 'HUB_CR03') return ['HUB003', 'HUB_CR03'];
+    return [hubId];
+  }
+
+  /// Lấy 2 ngày cần tìm phòng: ngày hôm nay thực tế + ngày giao (có thể là ngày mai)
+  List<String> _getNgayCanTimPhong() {
+    final realNow = DateTime.now();
+    final today = '${realNow.year}-${realNow.month.toString().padLeft(2, '0')}-${realNow.day.toString().padLeft(2, '0')}';
+    final ngayGiao = TimeHelper.tinhNgayGiao();
+    // Trả về cả 2 để không bỏ sót phòng nào dù giờ thực hay giờ giả lập
+    return {today, ngayGiao}.toList();
+  }
+
   /// Lấy danh sách phòng đang hoạt động của hub hôm nay
   /// Trả về list rỗng nếu chưa có phòng nào
-  Future<List<RoomModel>> layPhongHoatDong(String maHub) async {
-    final ngayGiao = TimeHelper.tinhNgayGiao();
+  Future<List<RoomModel>> layPhongHoatDong(String? maHub) async {
+    final ngayList = _getNgayCanTimPhong();
+    final aliases = maHub != null ? _getHubAliases(maHub) : <String>[];
 
     if (!FirebaseCoreService.isInitialized) {
       await Future.delayed(const Duration(milliseconds: 300));
       return MockData.mockRooms
           .where((r) =>
-              r.maHubGoc == maHub &&
-              r.ngayGiao == ngayGiao &&
+              (aliases.isEmpty ||
+               aliases.contains(r.maHubGoc) ||
+               r.danhSachHubGop.any((h) => aliases.contains(h))) &&
               r.dangGom)
           .toList();
     }
 
     try {
-      final snapshot = await _db
-          .collection('rooms')
-          .where('MaHubGoc', isEqualTo: maHub)
-          .where('NgayGiao', isEqualTo: ngayGiao)
-          .get();
+      // Quét TOÀN BỘ collection rooms, không dùng indexed query
+      // để tránh lỗi "no index" trên Firestore
+      final allDocs = await _db.collection('rooms').get();
 
-      return snapshot.docs
-          .map((doc) => RoomModel.fromJson({...doc.data(), 'MaPhong': doc.id}))
-          .where((r) => r.dangGom)
-          .toList();
+      final List<RoomModel> allActive = [];
+      for (var doc in allDocs.docs) {
+        try {
+          final data = doc.data();
+          final rTrangThai = (data['TrangThaiPhong'] ?? data['trangThaiPhong'] ?? '').toString().trim();
+          // So sánh robust: cả exact match và contains 'gom' (tránh vấn đề encoding Unicode)
+          final isDangGom = rTrangThai == 'Đang gom' ||
+              rTrangThai.toLowerCase().contains('ang gom') ||
+              rTrangThai.toLowerCase().contains('dang gom');
+          if (isDangGom) {
+            final room = RoomModel.fromJson({...data, 'MaPhong': doc.id});
+            allActive.add(room);
+          }
+        } catch (parseErr) {
+          print('⚠️ Bỏ qua doc ${doc.id} do lỗi parse: $parseErr');
+        }
+      }
+
+      print('🔍 Tìm thấy ${allActive.length} phòng Đang gom từ Firestore');
+
+      if (allActive.isEmpty) return [];
+
+      // Ưu tiên 1: Lấy phòng đúng Hub đã chọn
+      if (aliases.isNotEmpty) {
+        final hubRooms = allActive.where((r) =>
+            aliases.contains(r.maHubGoc) ||
+            r.danhSachHubGop.any((h) => aliases.contains(h)) ||
+            aliases.any((a) => r.maPhong.contains(a))).toList();
+        if (hubRooms.isNotEmpty) {
+          print('✅ Trả về ${hubRooms.length} phòng của Hub $maHub');
+          return hubRooms;
+        }
+      }
+
+      // Ưu tiên 2: Filter theo ngày giao hợp lệ
+      final filtered = allActive.where((r) =>
+          ngayList.contains(r.ngayGiao) || r.ngayGiao.isEmpty).toList();
+
+      print('✅ Trả về ${(filtered.isNotEmpty ? filtered : allActive).length} phòng (fallback)');
+      return filtered.isNotEmpty ? filtered : allActive;
     } catch (e) {
       print('❌ Lỗi layPhongHoatDong Firestore: $e');
       return [];

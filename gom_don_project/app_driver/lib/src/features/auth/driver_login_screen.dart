@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared/theme/app_colors.dart';
 
 /// Màn hình Đăng nhập — Tài xế
@@ -14,22 +15,22 @@ class DriverLoginScreen extends StatefulWidget {
 
 class _DriverLoginScreenState extends State<DriverLoginScreen>
     with SingleTickerProviderStateMixin {
-  final _emailCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController(text: 'nguyenvana@gmail.com');
   final _passCtrl  = TextEditingController(text: '123456');
   bool _isLoading   = false;
   bool _obscurePass = true;
   String? _errorMsg;
-  int? _selectedAccount; // 0,1,2
+  int? _selectedAccount = 0;
 
   late AnimationController _animCtrl;
   late Animation<double> _fadeAnim;
   late Animation<Offset> _slideAnim;
 
   static const _accounts = [
-    ('driver1@gomdon.vn', 'Tài xế 1', '🚗'),
-    ('driver2@gomdon.vn', 'Tài xế 2', '🚙'),
-    ('driver3@gomdon.vn', 'Tài xế 3', '🛵'),
+    ('nguyenvana@gmail.com', 'Nguyễn Văn A (TX_8PZWK)', '🚗'),
   ];
+
+
 
   @override
   void initState() {
@@ -68,12 +69,47 @@ class _DriverLoginScreenState extends State<DriverLoginScreen>
     }
     setState(() { _isLoading = true; _errorMsg = null; });
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
+      final userCred = await FirebaseAuth.instance.signInWithEmailAndPassword(
           email: email, password: pass);
+
+      final uid = userCred.user?.uid;
+
+      // Kiểm tra xem tài khoản này có hồ sơ trong Firestore collection 'drivers' không
+      final driverSnap = await FirebaseFirestore.instance
+          .collection('drivers')
+          .where('email', isEqualTo: email)
+          .get();
+
+      bool existsInFirestore = driverSnap.docs.isNotEmpty;
+
+      if (!existsInFirestore && uid != null) {
+        final uidSnap = await FirebaseFirestore.instance
+            .collection('drivers')
+            .where('uid', isEqualTo: uid)
+            .get();
+        existsInFirestore = uidSnap.docs.isNotEmpty;
+      }
+
+      if (!existsInFirestore && uid != null) {
+        final docSnap = await FirebaseFirestore.instance
+            .collection('drivers')
+            .doc(uid)
+            .get();
+        existsInFirestore = docSnap.exists;
+      }
+
+      if (!existsInFirestore) {
+        await FirebaseAuth.instance.signOut();
+        setState(() => _errorMsg = 'Tài khoản "$email" chưa có hồ sơ trong CSDL Tài xế (collection drivers)!');
+        return;
+      }
+
       if (!mounted) return;
       Navigator.pushReplacementNamed(context, '/home');
     } on FirebaseAuthException catch (e) {
       setState(() => _errorMsg = _mapAuthError(e.code));
+    } catch (e) {
+      setState(() => _errorMsg = 'Lỗi đăng nhập: $e');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -307,6 +343,15 @@ class _DriverLoginScreenState extends State<DriverLoginScreen>
                                       fontWeight: FontWeight.bold,
                                       letterSpacing: 1)),
                             ),
+                          ),
+
+                          const SizedBox(height: 12),
+
+                          TextButton.icon(
+                            onPressed: () => Navigator.pushNamed(context, '/register'),
+                            icon: const Icon(Icons.two_wheeler_rounded, size: 18, color: AppColors.roleDriver),
+                            label: const Text('Chưa có tài khoản? Đăng ký Tài xế mới',
+                              style: TextStyle(color: AppColors.roleDriver, fontWeight: FontWeight.bold, fontSize: 13)),
                           ),
                         ],
                       ),

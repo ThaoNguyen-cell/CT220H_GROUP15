@@ -34,55 +34,55 @@ class _HomeScreenState extends State<HomeScreen> {
   final List<Map<String, dynamic>> _foods = [
     {
       'id': 1,
-      'name': 'Cơm Gà Xối Mỡ',
+      'name': 'Cơm Tấm Sườn Bì Chả',
       'merchantId': 'QA001',
-      'restaurant': 'Cơm Tấm Sài Gòn',
+      'restaurant': 'Cơm Tấm Ba Cường',
       'price': '45.000đ',
       'originalPrice': '52.000đ',
       'rating': 4.8,
       'orders': 120,
       'tag': 'Freeship',
-      'emoji': '🍗',
+      'emoji': '🍱',
       'category': 'Cơm',
     },
     {
       'id': 2,
-      'name': 'Bún Bò Huế Đặc Biệt',
+      'name': 'Trà Sữa Lục Trà Hoàng Kim',
       'merchantId': 'QA002',
-      'restaurant': 'Bún Bò Huế Mệ Toàn',
+      'restaurant': 'Trà Sữa KOI Thé',
+      'price': '48.000đ',
+      'originalPrice': '55.000đ',
+      'rating': 4.9,
+      'orders': 210,
+      'tag': 'Hot',
+      'emoji': '🧋',
+      'category': 'Nước uống',
+    },
+    {
+      'id': 3,
+      'name': 'Bún Bò Huế Đặc Biệt',
+      'merchantId': 'QA003',
+      'restaurant': 'Bún Bò Huế Chị Ba',
       'price': '55.000đ',
       'originalPrice': null,
       'rating': 4.7,
-      'orders': 88,
-      'tag': 'Hot',
+      'orders': 188,
+      'tag': 'Bán chạy',
       'emoji': '🍜',
       'category': 'Bún',
     },
     {
-      'id': 3,
-      'name': 'Cơm Sườn Bì Chả',
-      'merchantId': 'QA001',
-      'restaurant': 'Cơm Tấm Sài Gòn',
-      'price': '50.000đ',
-      'originalPrice': '58.000đ',
-      'rating': 4.9,
-      'orders': 205,
-      'tag': 'Bán chạy',
-      'emoji': '🍖',
-      'category': 'Cơm',
-    },
-    {
       'id': 4,
-      'name': 'Bánh Mì Đặc Biệt',
-      'merchantId': 'QA005',
-      'restaurant': 'Bánh Mì Hội An Xưa',
-      'price': '25.000đ',
+      'name': 'Trà Sữa Ô Long Macchiato',
+      'merchantId': 'QA002',
+      'restaurant': 'Trà Sữa KOI Thé',
+      'price': '52.000đ',
       'originalPrice': null,
-      'rating': 4.6,
+      'rating': 4.8,
       'orders': 340,
       'tag': 'Freeship',
-      'emoji': '🥖',
-      'category': 'Bánh Mì',
+      'emoji': '🍵',
+      'category': 'Nước uống',
     },
   ];
 
@@ -100,10 +100,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadHubAndRooms() async {
     setState(() => _isLoadingRooms = true);
     final hub = await _controller.layHubHienTai();
-    List<RoomModel> rooms = [];
-    if (hub != null) {
-      rooms = await _controller.layPhongHoatDong(hub.maHub);
-    }
+    // Gọi layPhongHoatDong kể cả khi hub null để luôn hiển thị phòng đang gom
+    final rooms = await _controller.layPhongHoatDong(hub?.maHub);
     if (mounted) {
       setState(() {
         _currentHub = hub;
@@ -875,9 +873,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final soThanhVien = room.soThanhVien;
     final isDangGopHub = room.dangGopHub;
 
-    // Progress bar: tỷ lệ lấp đầy (mục tiêu tối thiểu 5 người)
-    final double pct = (soThanhVien / 5.0).clamp(0.0, 1.0);
-    final int conThieu = (5 - soThanhVien).clamp(0, 5);
+    // Progress bar: tỷ lệ lấp đầy (mục tiêu tối thiểu 6 người để Freeship)
+    final double pct = (soThanhVien / 6.0).clamp(0.0, 1.0);
+    final int conThieu = (6 - soThanhVien).clamp(0, 6);
 
     // Màu card: tím khi đang gộp, cam khi bình thường
     final cardBorderColor = isDangGopHub
@@ -1082,6 +1080,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                 : AppColors.orange,
                             fontSize: 11,
                             fontWeight: FontWeight.w500),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   // Gợi ý nhấn để xem
@@ -1092,13 +1092,17 @@ class _HomeScreenState extends State<HomeScreen> {
                         const Icon(Icons.lock_outline,
                             size: 10, color: AppColors.textHint),
                         const SizedBox(width: 4),
-                        Text(
-                          'Nhấn để xem danh sách món • tên người được bảo mật',
-                          style: TextStyle(
-                              fontSize: 10,
-                              color: AppColors.textHint
-                                  .withValues(alpha: 0.8),
-                              fontStyle: FontStyle.italic),
+                        Expanded(
+                          child: Text(
+                            'Nhấn để xem danh sách món • tên người được bảo mật',
+                            style: TextStyle(
+                                fontSize: 10,
+                                color: AppColors.textHint
+                                    .withValues(alpha: 0.8),
+                                fontStyle: FontStyle.italic),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
                     ),

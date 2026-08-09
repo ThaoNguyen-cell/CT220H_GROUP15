@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:shared/test/mock_data.dart';
+import 'package:geolocator/geolocator.dart';
+import '../../core/utils/address_helper.dart';
+import '../location_hub/location_hub_controller.dart';
 import '../search_food/cart_controller.dart';
 import '../auth/login_controller.dart';
 import 'payment_controller.dart';
@@ -26,14 +28,140 @@ class _PaymentScreenState extends State<PaymentScreen> {
   int get _tongTienMon => _cart.tongTienMon;
   int get _soTienTamKhoa => _tongTienMon + _phiShipGoc;
 
+  String _selectedHubId = 'HUB_CR01';
+
   String get _maPhong {
+    final maQuan = _cart.merchant?.maQuan ?? 'QA001';
     if (_cart.currentRoomId != null && _cart.currentRoomId!.isNotEmpty) {
-      return _cart.currentRoomId!;
+      if (_cart.currentRoomId!.contains(maQuan)) {
+        return _cart.currentRoomId!;
+      }
     }
-    return MockData.mockRooms.firstOrNull?.maPhong ?? 'PHONG_HUB_CR01_DEFAULT';
+    // Dùng ngày hôm nay thực tế (DateTime.now()) để tạo maPhong nhất quán,
+    // tránh bị lệch sang ngày mai sau 10h bởi tinhNgayGiao()
+    final now = DateTime.now();
+    final ngayHom = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    return 'PHONG_${_selectedHubId}_${maQuan}_$ngayHom';
+  }
+
+  final _diaChiCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedAddress();
+  }
+
+  Future<void> _loadSavedAddress() async {
+    final savedAddr = await LocationHubController.layDiaChiChiTietDaLuu();
+    final savedHub = await LocationHubController().layHubDaLuu();
+    if (mounted) {
+      setState(() {
+        if (savedAddr != null && savedAddr.isNotEmpty) {
+          _diaChiCtrl.text = savedAddr;
+        }
+        if (savedHub != null && savedHub.isNotEmpty) {
+          _selectedHubId = savedHub;
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _diaChiCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _layGpsTuDong() async {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('🎯 Đang tự động quét định vị GPS vị trí của bạn...')),
+    );
+    try {
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('⚠️ Quyền GPS bị từ chối. Vui lòng tự gõ địa chỉ.'), backgroundColor: AppColors.warning),
+        );
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      );
+      if (!mounted) return;
+      final autoAddress = AddressHelper.reverseGeocode(pos.latitude, pos.longitude);
+      setState(() {
+        _diaChiCtrl.text = autoAddress;
+      });
+      await LocationHubController.luuDiaChiChiTiet(autoAddress, lat: pos.latitude, lng: pos.longitude);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('🎯 Đã định vị thành công vị trí GPS của bạn!'), backgroundColor: AppColors.success),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('❌ Lỗi định vị GPS: $e'), backgroundColor: AppColors.error),
+      );
+    }
+  }
+
+  void _showRequiredAddressDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.location_off_rounded, color: AppColors.error, size: 28),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text('Cần địa chỉ cụ thể!',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Bạn phải nhập địa chỉ nhận hàng chi tiết (Tòa nhà, số nhà, số phòng) hoặc định vị GPS để tài xế giao tận tay!',
+          style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+        ),
+        actions: [
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _layGpsTuDong();
+            },
+            icon: const Icon(Icons.my_location, size: 16),
+            label: const Text('🎯 Lấy GPS'),
+            style: OutlinedButton.styleFrom(foregroundColor: AppColors.primary),
+          ),
+          ElevatedButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.pushNamed(context, AppRoutes.locationHub);
+            },
+            icon: const Icon(Icons.map, size: 16),
+            label: const Text('🗺️ Mở Bản Đồ'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _datHang() async {
+    if (_diaChiCtrl.text.trim().isEmpty) {
+      _showRequiredAddressDialog();
+      return;
+    }
+
     setState(() => _isLoading = true);
 
     final ketQua = await _controller.thucHienDatHang(
@@ -44,6 +172,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
       maQuan: _cart.merchant?.maQuan ?? 'QA001',
       tenQuan: _cart.merchant?.tenQuan ?? 'Quán ăn',
       maPhong: _maPhong,
+      maHub: _selectedHubId,
+      diaChiChiTiet: _diaChiCtrl.text.trim(),
     );
 
     setState(() => _isLoading = false);
@@ -79,8 +209,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: AppColors.cardBg,
-              borderRadius: BorderRadius.circular(16),
+              color: AppColors.primary.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(color: AppColors.primary, width: 2),
             ),
             child: Column(children: [
@@ -222,7 +352,80 @@ class _PaymentScreenState extends State<PaymentScreen> {
           const SizedBox(height: 14),
 
           // Thông tin giao hàng
-          _buildSection('🚗 Thông tin giao hàng', [
+          _buildSection('🚗 Thông tin giao hàng tận nơi', [
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Địa chỉ nhận hàng cá nhân (Bắt buộc):',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                Row(
+                  children: [
+                    GestureDetector(
+                      onTap: _layGpsTuDong,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.my_location, size: 12, color: AppColors.primary),
+                            SizedBox(width: 3),
+                            Text('🎯 GPS', style: TextStyle(fontSize: 11, color: AppColors.primary, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    GestureDetector(
+                      onTap: () => Navigator.pushNamed(context, AppRoutes.locationHub),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: AppColors.orange.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.map, size: 12, color: AppColors.orange),
+                            SizedBox(width: 3),
+                            Text('🗺️ Bản đồ', style: TextStyle(fontSize: 11, color: AppColors.orange, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _diaChiCtrl,
+              decoration: InputDecoration(
+                hintText: 'Nhập địa chỉ cụ thể (Tòa nhà, số phòng, số nhà)...',
+                prefixIcon: const Icon(Icons.location_on, color: AppColors.primary),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                filled: true,
+                fillColor: AppColors.background,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: _diaChiCtrl.text.trim().isEmpty
+                      ? const BorderSide(color: AppColors.error, width: 1.5)
+                      : BorderSide.none,
+                ),
+              ),
+              style: const TextStyle(fontSize: 13),
+              onChanged: (_) => setState(() {}),
+            ),
+            if (_diaChiCtrl.text.trim().isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 4, left: 4),
+                child: Text('⚠️ Bắt buộc nhập địa chỉ cụ thể để nhận hàng!',
+                    style: TextStyle(fontSize: 11, color: AppColors.error, fontWeight: FontWeight.bold)),
+              ),
+            const SizedBox(height: 12),
             _buildRow('Ngày giao', TimeHelper.tinhNgayGiao()),
             _buildRow('Giờ giao dự kiến', '11:00 - 12:00'),
             _buildRow('Chốt đơn lúc', '10:00 sáng'),

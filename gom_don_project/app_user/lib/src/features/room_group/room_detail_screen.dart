@@ -34,12 +34,23 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
     super.initState();
     _initRoom();
     _startCountdown();
+    TimeHelper.timeNotifier.addListener(_onTimeNotifierChanged);
+  }
+
+  void _onTimeNotifierChanged() {
+    if (mounted) {
+      setState(() {
+        _countdown = TimeHelper.tinhThoiGianConLai();
+      });
+    }
   }
 
   Future<void> _initRoom() async {
     final maHub = await _controller.layMaHubDaLuu();
     final hub = await _controller.layHubTheoId(maHub);
-    final room = await _controller.timHoacTaoPhong(maHub);
+    final maQuan = _cart.merchant?.maQuan ?? 'QA001';
+    final tenQuan = _cart.merchant?.tenQuan ?? 'Quán ăn';
+    final room = await _controller.timHoacTaoPhong(maHub, maQuan: maQuan, tenQuan: tenQuan);
     
     // Gắn mã phòng hiện tại vào CartController để khi Đặt hàng sẽ lưu đúng phòng này
     CartController.instance.setRoomId(room.maPhong);
@@ -442,6 +453,7 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    TimeHelper.timeNotifier.removeListener(_onTimeNotifierChanged);
     _controller.dispose();
     super.dispose();
   }

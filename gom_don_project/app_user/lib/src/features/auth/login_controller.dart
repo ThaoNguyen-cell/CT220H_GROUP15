@@ -24,7 +24,8 @@ class LoginController {
             .collection('users')
             .where('SoDienThoai', isEqualTo: savedPhone)
             .limit(1)
-            .get();
+            .get()
+            .timeout(const Duration(seconds: 3));
 
         if (snapshot.docs.isNotEmpty) {
           final doc = snapshot.docs.first;

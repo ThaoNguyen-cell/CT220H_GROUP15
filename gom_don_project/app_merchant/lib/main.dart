@@ -1,13 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:shared/services/firebase_core.dart';
+import 'package:shared/shared.dart';
 import 'package:shared/theme/app_colors.dart';
+import 'firebase_options.dart';
+import 'features/bulk_order/kitchen_dashboard_controller.dart';
 import 'features/bulk_order/kitchen_dashboard_screen.dart';
+import 'features/menu/menu_management_screen.dart';
+import 'features/analytics/merchant_analytics_screen.dart';
+import 'features/profile/merchant_profile_screen.dart';
 import 'features/auth/merchant_login_screen.dart';
+import 'features/auth/merchant_register_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await FirebaseCoreService.initialize();
+  await FirebaseCoreService.initialize(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+  TimeHelper.initFirestoreSync();
   runApp(const GomDonMerchantApp());
 }
 
@@ -21,7 +30,7 @@ class GomDonMerchantApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: AppColors.primary,
+          seedColor: AppColors.roleMerchant,
           brightness: Brightness.light,
           surface: AppColors.background,
         ),
@@ -31,90 +40,102 @@ class GomDonMerchantApp extends StatelessWidget {
       initialRoute: '/login',
       routes: {
         '/login': (context) => const MerchantLoginScreen(),
+        '/register': (context) => const MerchantRegisterScreen(),
         '/home':  (context) => const MerchantHomeScreen(),
       },
+      builder: (context, child) => child ?? const SizedBox(),
     );
   }
 }
 
-class MerchantHomeScreen extends StatelessWidget {
+/// Màn hình chính của Phân hệ Chủ quán (Đa Tab BottomNavigationBar)
+class MerchantHomeScreen extends StatefulWidget {
   const MerchantHomeScreen({super.key});
 
-  Future<void> _signOut(BuildContext context) async {
-    await FirebaseAuth.instance.signOut();
-    if (!context.mounted) return;
-    Navigator.pushReplacementNamed(context, '/login');
+  @override
+  State<MerchantHomeScreen> createState() => _MerchantHomeScreenState();
+}
+
+class _MerchantHomeScreenState extends State<MerchantHomeScreen> {
+  int _currentIndex = 0;
+
+  String get _merchantEmail {
+    if (!FirebaseCoreService.isInitialized) return 'merchant1@gomdon.vn';
+    try {
+      return FirebaseAuth.instance.currentUser?.email ?? 'merchant1@gomdon.vn';
+    } catch (_) {
+      return 'merchant1@gomdon.vn';
+    }
   }
 
-  String get _merchantEmail =>
-      FirebaseAuth.instance.currentUser?.email ?? 'merchant@gomdon.vn';
+  String get _maQuan => KitchenDashboardController.layMaQuanTuEmail(_merchantEmail);
 
   @override
   Widget build(BuildContext context) {
+    final List<Widget> pages = [
+      KitchenDashboardScreen(maQuan: _maQuan),
+      MenuManagementScreen(maQuan: _maQuan),
+      MerchantAnalyticsScreen(maQuan: _maQuan),
+      MerchantProfileScreen(maQuan: _maQuan),
+    ];
+
     return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text('GomĐơn - Quán ăn',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: AppColors.roleMerchant,
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout_rounded),
-            tooltip: 'Đăng xuất',
-            onPressed: () => _signOut(context),
-          ),
-        ],
+      body: IndexedStack(
+        index: _currentIndex,
+        children: pages,
       ),
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            // Logo
-            Container(
-              width: 100, height: 100,
-              decoration: BoxDecoration(
-                color: AppColors.roleMerchant.withOpacity(0.1),
-                shape: BoxShape.circle,
-                border: Border.all(
-                    color: AppColors.roleMerchant.withOpacity(0.3), width: 2),
-              ),
-              child: const Icon(Icons.restaurant_menu_rounded,
-                  size: 54, color: AppColors.roleMerchant),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.06),
+              blurRadius: 10,
+              offset: const Offset(0, -2),
             ),
-            const SizedBox(height: 16),
-
-            // Email tài khoản
-            Text(_merchantEmail,
-              style: const TextStyle(
-                fontSize: 14, color: AppColors.textSecondary,
-                fontWeight: FontWeight.w500)),
-            const SizedBox(height: 6),
-            const Text('Chờ đến 10:00 để nhận đơn tổng',
-              style: TextStyle(color: AppColors.textHint, fontSize: 13)),
-
-            const SizedBox(height: 28),
-
-            // Nút vào bếp
-            ElevatedButton.icon(
-              onPressed: () => Navigator.push(context,
-                MaterialPageRoute(
-                    builder: (_) => const KitchenDashboardScreen())),
-              icon: const Icon(Icons.soup_kitchen_rounded),
-              label: const Text('Xem đơn tổng bếp',
-                  style: TextStyle(fontWeight: FontWeight.bold)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.roleMerchant,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 32, vertical: 14),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
-              ),
+          ],
+        ),
+        child: BottomNavigationBar(
+          currentIndex: _currentIndex,
+          onTap: (index) => setState(() => _currentIndex = index),
+          type: BottomNavigationBarType.fixed,
+          backgroundColor: Colors.white,
+          selectedItemColor: AppColors.roleMerchant,
+          unselectedItemColor: Colors.grey.shade500,
+          selectedLabelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+          unselectedLabelStyle: const TextStyle(fontSize: 11),
+          items: const [
+            BottomNavigationBarStyleItem(
+              icon: Icon(Icons.soup_kitchen_outlined),
+              activeIcon: Icon(Icons.soup_kitchen_rounded),
+              label: 'Quản Lý Bếp',
+            ),
+            BottomNavigationBarStyleItem(
+              icon: Icon(Icons.restaurant_menu_outlined),
+              activeIcon: Icon(Icons.restaurant_menu_rounded),
+              label: 'Thực Đơn',
+            ),
+            BottomNavigationBarStyleItem(
+              icon: Icon(Icons.bar_chart_outlined),
+              activeIcon: Icon(Icons.bar_chart_rounded),
+              label: 'Doanh Thu',
+            ),
+            BottomNavigationBarStyleItem(
+              icon: Icon(Icons.storefront_outlined),
+              activeIcon: Icon(Icons.storefront_rounded),
+              label: 'Hồ Sơ Quán',
             ),
           ],
         ),
       ),
     );
   }
+}
+
+class BottomNavigationBarStyleItem extends BottomNavigationBarItem {
+  const BottomNavigationBarStyleItem({
+    required super.icon,
+    required super.activeIcon,
+    required super.label,
+  });
 }

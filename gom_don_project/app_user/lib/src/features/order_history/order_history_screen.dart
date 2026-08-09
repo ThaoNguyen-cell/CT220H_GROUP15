@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared/models/order_model.dart';
 import 'order_history_controller.dart';
+import '../profile/wallet_history_screen.dart';
 import '../../core/app_colors.dart';
 import '../../core/utils/time_helper.dart';
 
@@ -22,7 +23,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
   late TabController _tabCtrl;
   final Set<String> _expandedIds = {};
 
-  static const _filters = ['Tất cả', 'Chờ chốt', 'Thành công', 'Đã hủy tự động'];
+  static const _filters = ['Tất cả', 'Chờ chốt', 'Đang giao', 'Thành công', 'Đã hủy tự động'];
 
   @override
   void initState() {
@@ -60,6 +61,18 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         automaticallyImplyLeading: false,
+        actions: [
+          IconButton(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const WalletHistoryScreen()),
+              );
+            },
+            icon: const Icon(Icons.account_balance_wallet_outlined),
+            tooltip: 'Lịch sử ví & hoàn tiền',
+          ),
+        ],
         bottom: TabBar(
           controller: _tabCtrl,
           isScrollable: true,
@@ -150,8 +163,11 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
                     style: const TextStyle(fontWeight: FontWeight.bold,
                         fontSize: 15, color: AppColors.textPrimary)),
                 const SizedBox(height: 3),
-                Text('Ngày giao: ${order.ngayGiao}',
-                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                Text('🕒 Đặt lúc: ${order.thoiGianDatHienThi}',
+                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 11, fontWeight: FontWeight.w500)),
+                const SizedBox(height: 2),
+                Text('📅 Ngày giao: ${order.ngayGiaoHienThi}',
+                    style: TextStyle(color: Colors.blue.shade800, fontSize: 11, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 3),
                 Text(TimeHelper.formatVND(order.tongTienMon),
                     style: const TextStyle(color: AppColors.primary,
@@ -170,9 +186,11 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Text(statusIcon, style: const TextStyle(fontSize: 12)),
                     const SizedBox(width: 4),
-                    Text(order.trangThaiDonHang,
-                        style: TextStyle(color: statusColor,
-                            fontSize: 11, fontWeight: FontWeight.bold)),
+                    Text(
+                      order.trangThaiDonHang == 'Đã giao' ? 'Thành công' : order.trangThaiDonHang,
+                      style: TextStyle(color: statusColor,
+                          fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
                   ]),
                 ),
                 const SizedBox(height: 6),
@@ -214,18 +232,23 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
 
               // Thông tin tài chính
               _infoRow('Phí ship gốc:', TimeHelper.formatVND(order.phiShipGoc)),
-              if (order.trangThaiDonHang == 'Thành công')
-                _infoRow('Phí ship thực tế:', TimeHelper.formatVND(order.phiShipThucTe),
-                    color: AppColors.success),
-              _infoRow('Đã tạm khóa:', TimeHelper.formatVND(order.soTienTamKhoa),
-                  color: AppColors.warning),
+              if (order.trangThaiDonHang == 'Thành công' || order.trangThaiDonHang == 'Đã giao') ...[
+                _infoRow('Phí ship thực tế:', TimeHelper.formatVND(order.phiShipThucTe), color: AppColors.success),
+                _infoRow('Thanh toán thực tế:', TimeHelper.formatVND(order.tongTienMon + order.phiShipThucTe), color: AppColors.primary),
+                if (order.phiShipGoc > order.phiShipThucTe)
+                  _infoRow('🎁 Tiền ship tiết kiệm (Hoàn vào ví):', '+${TimeHelper.formatVND(order.phiShipGoc - order.phiShipThucTe)}', color: AppColors.success),
+              ] else if (order.trangThaiDonHang == 'Đã hủy tự động') ...[
+                _infoRow('💸 Hoàn tiền 100% (Vào ví):', '+${TimeHelper.formatVND(order.soTienTamKhoa)}', color: AppColors.success),
+              ] else ...[
+                _infoRow('Đã tạm khóa:', TimeHelper.formatVND(order.soTienTamKhoa), color: AppColors.warning),
+              ],
 
               // Lựa chọn cài đặt
               const SizedBox(height: 6),
               _infoRow('Chế độ đặt:', order.luaChonCaiDat),
 
-              // PIN (chỉ hiện khi đang chờ chốt)
-              if (order.trangThaiDonHang == 'Chờ chốt') ...[
+              // Mã đối soát PIN cho Khách (CHỈ hiện khi Chờ chốt / Đang giao)
+              if (order.trangThaiDonHang == 'Chờ chốt' || order.trangThaiDonHang == 'Đang giao') ...[
                 const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.all(12),
@@ -234,17 +257,45 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
                   ),
-                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    const Icon(Icons.lock, color: AppColors.primary, size: 18),
-                    const SizedBox(width: 8),
-                    Column(children: [
-                      const Text('Mã PIN tài xế', style: TextStyle(
-                          fontSize: 11, color: AppColors.textSecondary)),
-                      Text(order.maXacThuc, style: const TextStyle(
-                          fontSize: 28, fontWeight: FontWeight.bold,
-                          color: AppColors.primary, letterSpacing: 6)),
-                    ]),
-                  ]),
+                  child: Column(
+                    children: [
+                      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        const Icon(Icons.qr_code_2_rounded, color: AppColors.primary, size: 24),
+                        const SizedBox(width: 8),
+                        Column(children: [
+                          const Text('🔐 Mã đối soát trao tay (PIN / QR)', style: TextStyle(
+                              fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.bold)),
+                          Text(order.maXacThuc, style: const TextStyle(
+                              fontSize: 26, fontWeight: FontWeight.bold,
+                              color: AppColors.primary, letterSpacing: 6)),
+                        ]),
+                      ]),
+                      const SizedBox(height: 6),
+                      Text('📍 Giao đến: ${order.diaChiChiTiet.isNotEmpty ? order.diaChiChiTiet : "Địa chỉ cá nhân"}',
+                        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+              ] else if (order.trangThaiDonHang == 'Thành công' || order.trangThaiDonHang == 'Đã giao') ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.success.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.check_circle_outline, color: AppColors.success, size: 18),
+                      SizedBox(width: 6),
+                      Text('Đơn hàng đã đối soát PIN & giao thành công',
+                        style: TextStyle(fontSize: 12, color: AppColors.success, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
                 ),
               ],
             ]),
@@ -268,17 +319,31 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
 
   Color _getStatusColor(String status) {
     switch (status) {
-      case 'Thành công': return AppColors.success;
-      case 'Đã hủy tự động': return AppColors.error;
-      default: return AppColors.warning;
+      case 'Thành công':
+      case 'Đã giao':
+        return AppColors.success;
+      case 'Đang giao':
+        return Colors.blue;
+      case 'Đã hủy tự động':
+        return AppColors.error;
+      case 'Chờ chốt':
+      default:
+        return AppColors.warning;
     }
   }
 
   String _getStatusIcon(String status) {
     switch (status) {
-      case 'Thành công': return '✅';
-      case 'Đã hủy tự động': return '❌';
-      default: return '⏳';
+      case 'Thành công':
+      case 'Đã giao':
+        return '✅';
+      case 'Đang giao':
+        return '🚚';
+      case 'Đã hủy tự động':
+        return '❌';
+      case 'Chờ chốt':
+      default:
+        return '⏳';
     }
   }
 

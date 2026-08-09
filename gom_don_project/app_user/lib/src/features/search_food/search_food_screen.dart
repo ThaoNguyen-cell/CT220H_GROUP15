@@ -108,33 +108,40 @@ class _SearchFoodScreenState extends State<SearchFoodScreen> {
             ),
           ),
 
-          // Banner cảnh báo nếu đã qua 10h
-          if (TimeHelper.daQua10h)
-            SliverToBoxAdapter(
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
+          // Banner cảnh báo 10h / Khuyến mãi (Tự làm mới khi đổi Dev Time)
+          ValueListenableBuilder<DateTime>(
+            valueListenable: TimeHelper.timeNotifier,
+            builder: (context, _, __) {
+              final daQua10h = TimeHelper.daQua10h;
+              return SliverToBoxAdapter(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (daQua10h)
+                      Container(
+                        margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.warning.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
+                        ),
+                        child: const Row(children: [
+                          Icon(Icons.info_outline, color: AppColors.warning),
+                          SizedBox(width: 8),
+                          Expanded(child: Text(
+                            '⏰ Đã qua 10h — Hệ thống đang nhận đơn giao vào trưa mai',
+                            style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w500, fontSize: 13),
+                          )),
+                        ]),
+                      ),
+                    if (!daQua10h)
+                      _buildPromoBanner(),
+                  ],
                 ),
-                child: const Row(children: [
-                  Icon(Icons.info_outline, color: AppColors.warning),
-                  SizedBox(width: 8),
-                  Expanded(child: Text(
-                    '⏰ Đã qua 10h — Hệ thống đang nhận đơn giao vào trưa mai',
-                    style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w500, fontSize: 13),
-                  )),
-                ]),
-              ),
-            ),
-
-          // Banner khuyến mãi
-          if (!TimeHelper.daQua10h)
-            SliverToBoxAdapter(
-              child: _buildPromoBanner(),
-            ),
+              );
+            },
+          ),
 
           // Nút Lọc Nhanh Danh Mục (Chips Horizontal Scroll)
           SliverToBoxAdapter(

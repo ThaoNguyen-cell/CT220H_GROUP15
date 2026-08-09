@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared/models/user_model.dart';
 import 'profile_controller.dart';
+import 'wallet_history_screen.dart';
 import '../../core/app_colors.dart';
 import '../../core/app_routes.dart';
 import '../../core/utils/time_helper.dart';
@@ -277,9 +278,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: const Text('Kết nối', style: TextStyle(fontWeight: FontWeight.bold)),
           )
         else
-          TextButton(
-            onPressed: _handleNgKetNoi,
-            child: const Text('Ngắt kết nối', style: TextStyle(color: Colors.white70, fontSize: 12)),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const WalletHistoryScreen()),
+                  );
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: AppColors.primaryDark,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                icon: const Icon(Icons.history, size: 16),
+                label: const Text('Lịch sử ví', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+              ),
+              const SizedBox(height: 4),
+              TextButton(
+                onPressed: _handleNgKetNoi,
+                child: const Text('Ngắt kết nối', style: TextStyle(color: Colors.white70, fontSize: 11)),
+              ),
+            ],
           ),
       ]),
     );

@@ -46,13 +46,15 @@ class RegisterController {
 
       // Tạo ID ngẫu nhiên và lưu user mới
       final maKhachHang = 'KH${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+      // [Môi trường thử nghiệm]: Tự động nạp sẵn 500k cho tài khoản mới để test thanh toán
+      // Khi triển khai thực tế: Đổi lại trangThaiVi: 'disconnected', soDuVi: 0
       final newUser = UserModel(
         maKhachHang: maKhachHang,
         tenKhachHang: tenKhachHang.trim(),
         soDienThoai: soDienThoai.trim(),
         matKhau: matKhau,
-        trangThaiVi: 'disconnected',
-        soDuVi: 0,
+        trangThaiVi: 'connected',
+        soDuVi: 500000.0,
       );
 
       await _db.collection('users').doc(maKhachHang).set(newUser.toJson());

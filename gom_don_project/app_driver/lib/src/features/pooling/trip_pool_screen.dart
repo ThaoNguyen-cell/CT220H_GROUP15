@@ -4,6 +4,7 @@ import 'package:shared/theme/app_colors.dart';
 import 'package:intl/intl.dart';
 import 'trip_pool_controller.dart';
 import '../delivery/verification_screen.dart';
+import '../../core/driver_auth_helper.dart';
 
 /// Màn hình Danh sách Chuyến xe – Hiển thị sau 10:05
 /// Tài xế nhìn thấy tất cả phòng gom thành công cần giao
@@ -126,8 +127,9 @@ class _TripPoolScreenState extends State<TripPoolScreen>
     if (!mounted) return;
     _showLoadingDialog('Đang nhận chuyến...');
 
+    final (maTaiXe, tenTaiXe) = await DriverAuthHelper.getCurrentDriverInfo();
     final success =
-        await _controller.nhanChuyen(room.maPhong, 'DRIVER_TEST');
+        await _controller.nhanChuyen(room.maPhong, maTaiXe, tenTaiXe);
 
     if (!mounted) return;
     Navigator.pop(context); // đóng loading dialog

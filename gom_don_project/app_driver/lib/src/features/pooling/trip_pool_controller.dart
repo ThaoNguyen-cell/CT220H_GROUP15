@@ -11,10 +11,15 @@ class TripPoolController {
       final snapshot = await _db
           .collection('rooms')
           .where('TrangThaiPhong', isEqualTo: 'Thành công')
-          .where('MaTaiXe', isNull: true)
           .get();
 
+      // Lọc các phòng chưa có MaTaiXe hoặc maTaiXe
       return snapshot.docs
+          .where((doc) {
+            final data = doc.data();
+            final driver = data['MaTaiXe'] ?? data['maTaiXe'];
+            return driver == null || driver.toString().trim().isEmpty;
+          })
           .map((doc) => RoomModel.fromJson({...doc.data(), 'MaPhong': doc.id}))
           .toList();
     } catch (e) {
@@ -23,8 +28,8 @@ class TripPoolController {
     }
   }
 
-  /// Tài xế bấm nhận chuyến → khóa phòng cho tài xế đó và cập nhật các đơn hàng
-  Future<bool> nhanChuyen(String maPhong, String maTaiXe) async {
+  /// Tài xế bấm nhận chuyến → khóa phòng cho tài xế đó và cập nhật TẤT CẢ đơn hàng thuộc phòng
+  Future<bool> nhanChuyen(String maPhong, String maTaiXe, String tenTaiXe) async {
     try {
       final roomRef = _db.collection('rooms').doc(maPhong);
 
@@ -36,35 +41,52 @@ class TripPoolController {
         if (data == null) return false;
 
         // Kiểm tra xem đã có tài xế khác nhận chưa
-        final currentDriver = data['MaTaiXe'];
-        if (currentDriver != null && currentDriver.toString().trim().isNotEmpty) {
+        final currentDriver = data['MaTaiXe'] ?? data['maTaiXe'];
+        if (currentDriver != null &&
+            currentDriver.toString().trim().isNotEmpty &&
+            currentDriver.toString().trim() != maTaiXe.trim()) {
           return false;
         }
 
         // Cập nhật tài xế cho phòng
         transaction.update(roomRef, {
           'MaTaiXe': maTaiXe,
-          'TenTaiXe': 'Tài Xế Nghiệm Thu B',
+          'maTaiXe': maTaiXe,
+          'TenTaiXe': tenTaiXe,
+          'tenTaiXe': tenTaiXe,
         });
 
         return true;
       });
 
       if (success) {
-        // Cập nhật tài xế cho tất cả các đơn hàng thuộc phòng này
-        final ordersSnapshot = await _db
+        // Cập nhật tài xế cho TẤT CẢ các đơn hàng thuộc phòng này (tìm cả MaPhong và maPhong)
+        final snap1 = await _db
             .collection('orders')
             .where('MaPhong', isEqualTo: maPhong)
             .get();
 
-        final batch = _db.batch();
-        for (var doc in ordersSnapshot.docs) {
-          batch.update(doc.reference, {
-            'MaTaiXe': maTaiXe,
-            'TenTaiXe': 'Tài Xế Nghiệm Thu B',
-          });
+        final snap2 = await _db
+            .collection('orders')
+            .where('maPhong', isEqualTo: maPhong)
+            .get();
+
+        final Map<String, DocumentSnapshot> docMap = {};
+        for (var doc in snap1.docs) docMap[doc.id] = doc;
+        for (var doc in snap2.docs) docMap[doc.id] = doc;
+
+        if (docMap.isNotEmpty) {
+          final batch = _db.batch();
+          for (var doc in docMap.values) {
+            batch.update(doc.reference, {
+              'MaTaiXe': maTaiXe,
+              'maTaiXe': maTaiXe,
+              'TenTaiXe': tenTaiXe,
+              'tenTaiXe': tenTaiXe,
+            });
+          }
+          await batch.commit();
         }
-        await batch.commit();
         return true;
       }
 

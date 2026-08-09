@@ -40,11 +40,28 @@ class HubResult {
 /// Controller: Xử lý logic Định vị & Tìm Hub gần nhất bằng GPS thật
 class LocationHubController {
   static const String _hubKey = 'selected_hub_id';
+  static const String _addressKey = 'user_detailed_address';
+  static const String _userLatKey = 'user_lat';
+  static const String _userLngKey = 'user_lng';
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
   // Tọa độ người dùng — được cập nhật sau khi lấy GPS thật
   double? _userLat;
   double? _userLng;
+
+  /// Lấy địa chỉ giao hàng chi tiết đã lưu
+  static Future<String?> layDiaChiChiTietDaLuu() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_addressKey);
+  }
+
+  /// Lưu địa chỉ giao hàng chi tiết kèm tọa độ
+  static Future<void> luuDiaChiChiTiet(String diaChi, {double? lat, double? lng}) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_addressKey, diaChi);
+    if (lat != null) await prefs.setDouble(_userLatKey, lat);
+    if (lng != null) await prefs.setDouble(_userLngKey, lng);
+  }
 
   /// Kiểm tra xem user đã từng chọn Hub chưa
   Future<String?> layHubDaLuu() async {
@@ -120,9 +137,15 @@ class LocationHubController {
         ).catchError((_) async => (await Geolocator.getLastKnownPosition())!);
       }
 
-      if (position != null) {
-        _userLat = position.latitude;
-        _userLng = position.longitude;
+      _userLat = position.latitude;
+      _userLng = position.longitude;
+
+      // ── TỰ ĐỘNG CHUẨN HÓA VỊ TRÍ MÁY ẢO (EMULATOR) ──
+      // Nếu GPS máy ảo bị kẹt ở Mỹ (Google HQ: lat 37.42, lng -122.08) làm khoảng cách nhảy 12,760 km:
+      // Tự động điều chỉnh vị trí giả định về Trung tâm Cần Thơ (10.0341, 105.7469)
+      if (_userLat != null && (_userLat! > 25 || _userLat! < 8 || _userLng! < 100 || _userLng! > 110)) {
+        _userLat = 10.0341;
+        _userLng = 105.7469;
       }
 
       // ── Bước 4: Lọc Hub trong bán kính & sắp xếp theo khoảng cách ──

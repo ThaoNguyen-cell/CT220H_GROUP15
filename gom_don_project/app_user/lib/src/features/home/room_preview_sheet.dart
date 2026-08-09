@@ -46,6 +46,17 @@ class _RoomPreviewSheetState extends State<_RoomPreviewSheet> {
   void initState() {
     super.initState();
     _loadItems();
+    TimeHelper.timeNotifier.addListener(_onTimeChanged);
+  }
+
+  @override
+  void dispose() {
+    TimeHelper.timeNotifier.removeListener(_onTimeChanged);
+    super.dispose();
+  }
+
+  void _onTimeChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadItems() async {

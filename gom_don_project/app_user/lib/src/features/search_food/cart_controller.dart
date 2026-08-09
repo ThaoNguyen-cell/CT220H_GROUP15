@@ -33,6 +33,7 @@ class CartController {
   void setMerchant(MerchantModel merchant) {
     if (_merchant?.maQuan != merchant.maQuan) {
       _items.clear();
+      _currentRoomId = null;
     }
     _merchant = merchant;
   }

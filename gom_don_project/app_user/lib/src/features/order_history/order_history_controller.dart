@@ -1,7 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared/models/order_model.dart';
-import 'package:shared/services/firebase_core.dart';
-import 'package:shared/test/mock_data.dart';
 import '../auth/login_controller.dart';
 
 /// Controller: Lấy lịch sử đơn hàng của user đang đăng nhập
@@ -14,14 +12,28 @@ class OrderHistoryController {
     if (user == null) return [];
 
     try {
-      final snapshot = await _db
+      final snap1 = await _db
           .collection('orders')
           .where('MaKhachHang', isEqualTo: user.maKhachHang)
           .get()
           .timeout(const Duration(seconds: 5));
 
-      final orders = snapshot.docs
-          .map((doc) => OrderModel.fromJson({...doc.data(), 'MaDonHang': doc.id}))
+      final snap2 = await _db
+          .collection('orders')
+          .where('maKhachHang', isEqualTo: user.maKhachHang)
+          .get()
+          .timeout(const Duration(seconds: 5));
+
+      final Map<String, QueryDocumentSnapshot> docMap = {};
+      for (var d in snap1.docs) {
+        docMap[d.id] = d;
+      }
+      for (var d in snap2.docs) {
+        docMap[d.id] = d;
+      }
+
+      final orders = docMap.values
+          .map((doc) => OrderModel.fromJson({...doc.data() as Map<String, dynamic>, 'MaDonHang': doc.id}))
           .toList();
 
       orders.sort((a, b) => b.thoiGianDat.compareTo(a.thoiGianDat));
@@ -36,6 +48,9 @@ class OrderHistoryController {
   List<OrderModel> locTheoTrangThai(
       List<OrderModel> orders, String trangThai) {
     if (trangThai == 'Tất cả') return orders;
+    if (trangThai == 'Thành công') {
+      return orders.where((o) => o.trangThaiDonHang == 'Thành công' || o.trangThaiDonHang == 'Đã giao').toList();
+    }
     return orders.where((o) => o.trangThaiDonHang == trangThai).toList();
   }
 }

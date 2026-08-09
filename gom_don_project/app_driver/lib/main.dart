@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:shared/services/firebase_core.dart';
+import 'package:shared/shared.dart';
 import 'package:shared/theme/app_colors.dart';
 import 'firebase_options.dart';
 import 'src/features/pooling/trip_pool_screen.dart';
 import 'src/features/delivery/verification_screen.dart';
 import 'src/features/auth/driver_login_screen.dart';
+import 'src/features/auth/driver_register_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,8 +35,10 @@ class GomDonDriverApp extends StatelessWidget {
       initialRoute: '/login',
       routes: {
         '/login': (context) => const DriverLoginScreen(),
+        '/register': (context) => const DriverRegisterScreen(),
         '/home':  (context) => const DriverHomeScreen(),
       },
+      builder: (context, child) => child ?? const SizedBox(),
     );
   }
 }

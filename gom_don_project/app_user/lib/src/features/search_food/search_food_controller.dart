@@ -36,10 +36,9 @@ class SearchFoodController {
   List<MerchantModel> _allMerchants = [];
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
-  /// Lấy toàn bộ danh sách quán (từ Mock hoặc Firebase)
+  /// Lấy toàn bộ danh sách quán (từ Firestore hoặc Mock)
   Future<List<MerchantModel>> layTatCaQuan() async {
     if (!FirebaseCoreService.isInitialized) {
-      await Future.delayed(const Duration(milliseconds: 300));
       _allMerchants = MockData.mockMerchants
           .where((m) => m.dangHoatDong)
           .toList();
@@ -47,18 +46,15 @@ class SearchFoodController {
     }
 
     try {
-      final snapshot = await _db
-          .collection('merchants')
-          .get()
-          .timeout(const Duration(seconds: 3));
+      final snapshot = await _db.collection('merchants').get();
       final docs = snapshot.docs;
-      if (docs.isEmpty) {
-        _allMerchants = List.from(MockData.mockMerchants);
-      } else {
+      if (docs.isNotEmpty) {
         _allMerchants = docs
             .map((doc) => MerchantModel.fromJson({...doc.data(), 'MaQuan': doc.id}))
             .where((m) => m.dangHoatDong)
             .toList();
+      } else {
+        _allMerchants = List.from(MockData.mockMerchants);
       }
       return _allMerchants;
     } catch (e) {

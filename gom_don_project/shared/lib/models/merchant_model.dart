@@ -18,11 +18,11 @@ class FoodItem {
 
   factory FoodItem.fromJson(Map<String, dynamic> json) {
     return FoodItem(
-      maMon: json['MaMon'] ?? '',
-      tenMon: json['TenMon'] ?? '',
-      giaTien: json['GiaTien'] ?? 0,
-      moTa: json['MoTa'],
-      hinhAnh: json['HinhAnh'],
+      maMon: json['MaMon'] ?? json['maMon'] ?? '',
+      tenMon: json['TenMon'] ?? json['tenMon'] ?? '',
+      giaTien: json['GiaTien'] ?? json['giaTien'] ?? 0,
+      moTa: json['MoTa'] ?? json['moTa'],
+      hinhAnh: json['HinhAnh'] ?? json['hinhAnh'],
     );
   }
 
@@ -50,6 +50,7 @@ class MerchantModel {
   final String? hinhAnhQuan;      // URL logo/ảnh quán
   final bool dangHoatDong;        // Quán có đang nhận đơn không
   final double danhGia;           // 1.0 - 5.0
+  final String email;             // Email đăng nhập của quán
 
   MerchantModel({
     required this.maQuan,
@@ -61,22 +62,24 @@ class MerchantModel {
     this.hinhAnhQuan,
     this.dangHoatDong = true,
     this.danhGia = 4.5,
+    this.email = '',
   });
 
   factory MerchantModel.fromJson(Map<String, dynamic> json) {
-    var list = json['ThucDon'] as List? ?? [];
+    var list = json['ThucDon'] as List? ?? json['thucDon'] as List? ?? [];
     List<FoodItem> menuList = list.map((i) => FoodItem.fromJson(i)).toList();
 
     return MerchantModel(
-      maQuan: json['MaQuan'] ?? '',
-      tenQuan: json['TenQuan'] ?? '',
-      diaChi: json['DiaChi'] ?? '',
-      tuyenGiaoHang: json['TuyenGiaoHang'] ?? '',
-      tyLeChietKhau: (json['TyLeChietKhau'] ?? 0.0).toDouble(),
+      maQuan: json['MaQuan'] ?? json['maQuan'] ?? '',
+      tenQuan: json['TenQuan'] ?? json['tenQuan'] ?? '',
+      diaChi: json['DiaChi'] ?? json['diaChi'] ?? '',
+      tuyenGiaoHang: json['TuyenGiaoHang'] ?? json['tuyenGiaoHang'] ?? '',
+      tyLeChietKhau: (json['TyLeChietKhau'] ?? json['tyLeChietKhau'] ?? 0.0).toDouble(),
       thucDon: menuList,
-      hinhAnhQuan: json['HinhAnhQuan'],
-      dangHoatDong: json['DangHoatDong'] ?? true,
-      danhGia: (json['DanhGia'] ?? 4.5).toDouble(),
+      hinhAnhQuan: json['HinhAnhQuan'] ?? json['hinhAnhQuan'],
+      dangHoatDong: json['DangHoatDong'] ?? json['dangHoatDong'] ?? true,
+      danhGia: (json['DanhGia'] ?? json['danhGia'] ?? 4.5).toDouble(),
+      email: json['Email'] ?? json['email'] ?? '',
     );
   }
 
@@ -90,6 +93,8 @@ class MerchantModel {
     'HinhAnhQuan': hinhAnhQuan,
     'DangHoatDong': dangHoatDong,
     'DanhGia': danhGia,
+    'Email': email,
+    'email': email,
   };
 
   @override

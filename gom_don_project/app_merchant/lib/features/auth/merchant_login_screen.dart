@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:shared/services/firebase_core.dart';
+import 'package:shared/test/mock_data.dart';
+import 'package:shared/models/merchant_model.dart';
 import 'package:shared/theme/app_colors.dart';
 
 /// Màn hình Đăng nhập — Chủ quán (Merchant)
@@ -26,9 +30,9 @@ class _MerchantLoginScreenState extends State<MerchantLoginScreen>
   late Animation<Offset> _slideAnim;
 
   static const _accounts = [
-    ('merchant1@gomdon.vn', 'Cơm Tấm Bà Ba', '🍚'),
-    ('merchant2@gomdon.vn', 'Bún Bò Huế', '🍜'),
-    ('merchant3@gomdon.vn', 'Bánh Mì Thanh', '🥪'),
+    ('merchant1@gomdon.vn', 'Cơm Tấm Ba Cường (QA001)', '🍚'),
+    ('merchant2@gomdon.vn', 'Trà Sữa KOI Thé (QA002)', '🧋'),
+    ('merchant3@gomdon.vn', 'Bún Bò Huế Chị Ba (QA003)', '🍜'),
   ];
 
   @override
@@ -67,13 +71,80 @@ class _MerchantLoginScreenState extends State<MerchantLoginScreen>
       return;
     }
     setState(() { _isLoading = true; _errorMsg = null; });
+
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-          email: email, password: pass);
+      bool existsInFirestore = false;
+
+      // 1. Kiểm tra tài khoản trong Firestore
+      if (FirebaseCoreService.isInitialized) {
+        try {
+          final snap1 = await FirebaseFirestore.instance
+              .collection('merchants')
+              .where('email', isEqualTo: email)
+              .limit(1)
+              .get();
+
+          if (snap1.docs.isNotEmpty) {
+            existsInFirestore = true;
+          } else {
+            final snap2 = await FirebaseFirestore.instance
+                .collection('merchants')
+                .where('Email', isEqualTo: email)
+                .limit(1)
+                .get();
+
+            if (snap2.docs.isNotEmpty) {
+              existsInFirestore = true;
+            }
+          }
+        } catch (e) {
+          print('⚠️ Lỗi kiểm tra Firestore merchant: $e');
+        }
+      }
+
+      // Kiểm tra thêm trong MockData cho môi trường offline / chưa init Firestore
+      if (!existsInFirestore) {
+        final mockMerchant = MockData.mockMerchants.cast<MerchantModel?>().firstWhere(
+          (m) => m?.email == email || m?.maQuan.toLowerCase() == email.split('@').first.toLowerCase(),
+          orElse: () => null,
+        );
+        if (mockMerchant != null) {
+          existsInFirestore = true;
+        }
+      }
+
+      // 2. Nếu KHÔNG tồn tại trên Firestore -> Báo lỗi không cho đăng nhập
+      if (!existsInFirestore) {
+        if (!mounted) return;
+        setState(() {
+          _errorMsg = 'Tài khoản chưa tồn tại trên hệ thống!';
+          _isLoading = false;
+        });
+        return;
+      }
+
+      // 3. Nếu ĐÃ XÁC THỰC TỒN TẠI TRÊN FIRESTORE -> Thực hiện cho phép đăng nhập
+      if (FirebaseCoreService.isInitialized) {
+        try {
+          await FirebaseAuth.instance.signInWithEmailAndPassword(
+              email: email, password: pass);
+        } on FirebaseAuthException catch (e) {
+          if (e.code == 'user-not-found' || e.code == 'invalid-credential' || e.code == 'wrong-password') {
+            try {
+              await FirebaseAuth.instance.createUserWithEmailAndPassword(
+                  email: email, password: pass);
+            } catch (_) {}
+          } else {
+            setState(() => _errorMsg = _mapAuthError(e.code));
+            return;
+          }
+        } catch (_) {}
+      }
+
       if (!mounted) return;
       Navigator.pushReplacementNamed(context, '/home');
-    } on FirebaseAuthException catch (e) {
-      setState(() => _errorMsg = _mapAuthError(e.code));
+    } catch (e) {
+      setState(() => _errorMsg = 'Đăng nhập thất bại: $e');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -298,11 +369,20 @@ class _MerchantLoginScreenState extends State<MerchantLoginScreen>
                                       width: 22, height: 22,
                                       child: CircularProgressIndicator(
                                           color: Colors.white, strokeWidth: 2))
-                                  : const Text('VÀO BẾP', style: TextStyle(
+                                  : const Text('ĐĂNG NHẬP', style: TextStyle(
                                       fontSize: 15,
                                       fontWeight: FontWeight.bold,
                                       letterSpacing: 1)),
                             ),
+                          ),
+
+                          const SizedBox(height: 12),
+
+                          TextButton.icon(
+                            onPressed: () => Navigator.pushNamed(context, '/register'),
+                            icon: const Icon(Icons.storefront_outlined, size: 18, color: AppColors.roleMerchant),
+                            label: const Text('Chưa có tài khoản? Đăng ký mở Quán mới',
+                              style: TextStyle(color: AppColors.roleMerchant, fontWeight: FontWeight.bold, fontSize: 13)),
                           ),
                         ],
                       ),

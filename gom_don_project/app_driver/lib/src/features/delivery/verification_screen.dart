@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:shared/models/order_model.dart';
+import 'package:shared/models/room_model.dart';
 import 'package:shared/theme/app_colors.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import 'verification_controller.dart';
+import '../../core/driver_auth_helper.dart';
 
 /// Màn hình Xác thực giao hàng bằng PIN hoặc QR Code
 class VerificationScreen extends StatefulWidget {
@@ -21,10 +23,14 @@ class _VerificationScreenState extends State<VerificationScreen> {
   final Map<String, TextEditingController> _pinControllers = {};
   final Map<String, bool> _verified = {};
   final Map<String, bool> _pinLoading = {};
+  final Set<String> _banGiaoSiiDoneRooms = {};
   bool _isLoading = true;
   String? _selectedRoom;
-  List<String> _myAcceptedRooms = [];
+  // Danh sách phòng đầy đủ (RoomModel) — sắp xếp: chưa giao mới trước, đã xong xuống cuối
+  List<RoomModel> _myAcceptedRooms = [];
   final _currency = NumberFormat('#,###', 'vi_VN');
+  // PIN bàn giao sỉ riêng biệt theo từng phòng (lấy từ Firestore)
+  final Map<String, String> _pinChuyenMap = {};
 
   @override
   void initState() {
@@ -44,12 +50,37 @@ class _VerificationScreenState extends State<VerificationScreen> {
 
   Future<void> _loadMyAcceptedRooms() async {
     try {
-      final snapshot = await FirebaseFirestore.instance
+      final (maTaiXe, _) = await DriverAuthHelper.getCurrentDriverInfo();
+
+      final snap1 = await FirebaseFirestore.instance
           .collection('rooms')
-          .where('MaTaiXe', isEqualTo: 'DRIVER_TEST')
+          .where('MaTaiXe', isEqualTo: maTaiXe)
           .get();
 
-      final rooms = snapshot.docs.map((doc) => doc.id).toList();
+      final snap2 = await FirebaseFirestore.instance
+          .collection('rooms')
+          .where('maTaiXe', isEqualTo: maTaiXe)
+          .get();
+
+      // Gộp, loại trùng bằng ID
+      final Map<String, QueryDocumentSnapshot> docMap = {};
+      for (var doc in snap1.docs) docMap[doc.id] = doc;
+      for (var doc in snap2.docs) docMap[doc.id] = doc;
+
+      final rooms = docMap.values
+          .map((doc) => RoomModel.fromJson({...doc.data() as Map<String, dynamic>, 'MaPhong': doc.id}))
+          .toList();
+
+      // Sắp xếp: chưa hoàn thành ("Đang giao") lên trước, đã xong ("Thành công") xuống dưới.
+      // Trong mỗi nhóm: mới nhất (thoiGianTao lớn hơn) lên đầu.
+      rooms.sort((a, b) {
+        final aDone = a.trangThaiPhong == 'Thành công';
+        final bDone = b.trangThaiPhong == 'Thành công';
+        if (aDone != bDone) return aDone ? 1 : -1; // chưa xong lên trước
+        // Cùng nhóm → mới nhất lên trên (so sánh ngược)
+        return b.thoiGianTao.compareTo(a.thoiGianTao);
+      });
+
       setState(() {
         _myAcceptedRooms = rooms;
         _isLoading = false;
@@ -62,6 +93,9 @@ class _VerificationScreenState extends State<VerificationScreen> {
 
   Future<void> _loadOrders(String maPhong) async {
     final orders = await _controller.layDanhSachDonCuaPhong(maPhong);
+
+    // Lấy mã PIN chào bàn giao sỉ từ Firestore
+    await _loadRoomPin(maPhong);
 
     // Giải phóng controllers cũ
     _pinControllers.forEach((key, ctrl) => ctrl.dispose());
@@ -80,7 +114,24 @@ class _VerificationScreenState extends State<VerificationScreen> {
     });
   }
 
-  // ── Xác nhận PIN ─────────────────────────────────────────────────
+  // ── Lấy PIN bàn giao sỉ của phòng từ Firestore ──────────────────────
+  Future<void> _loadRoomPin(String maPhong) async {
+    try {
+      final doc = await FirebaseFirestore.instance.collection('rooms').doc(maPhong).get();
+      if (doc.exists) {
+        final data = doc.data()!;
+        final pin = data['MaPinChuyen'] ?? data['maPinChuyen'] ?? '';
+        if (pin.toString().isNotEmpty) {
+          setState(() => _pinChuyenMap[maPhong] = pin.toString());
+          return;
+        }
+      }
+    } catch (_) {}
+    // Fallback: nếu không lấy được từ Firestore, để trống để bắt buộc nhập
+    setState(() => _pinChuyenMap.putIfAbsent(maPhong, () => ''));
+  }
+
+  // ── Xác nhận PIN ─────────────────────────────────────
   Future<void> _xacNhanPin(OrderModel order) async {
     final pin = _pinControllers[order.maDonHang]?.text.trim() ?? '';
     if (pin.isEmpty) {
@@ -213,6 +264,18 @@ class _VerificationScreenState extends State<VerificationScreen> {
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ));
   }
+  String _formatRoomName(String maPhong) {
+    if (maPhong.contains('CR01')) return 'KDC Hồng Loan';
+    if (maPhong.contains('CR02')) return 'KCN Hưng Phú 1';
+    if (maPhong.contains('CR03')) return 'KCN Hưng Phú 2';
+    if (maPhong.contains('NK01')) return 'Vincom Xuân Khánh';
+    if (maPhong.contains('NK02')) return 'ĐH Cần Thơ (Khu II)';
+    if (maPhong.contains('HUB001')) return 'Tòa nhà Viettel';
+    if (maPhong.contains('HUB002')) return 'Co.opMart Hưng Lợi';
+    if (maPhong.contains('HUB003')) return 'FPT Software';
+    if (maPhong.length > 8) return 'Chuyến #${maPhong.substring(maPhong.length - 4)}';
+    return 'Chuyến $maPhong';
+  }
 
   // ── Build ─────────────────────────────────────────────────────────
   @override
@@ -227,7 +290,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
       appBar: AppBar(
         title: Text(
           _selectedRoom != null
-              ? 'Giao hàng: $_selectedRoom'
+              ? 'Giao hàng: ${_formatRoomName(_selectedRoom!)}'
               : 'Chuyến xe của tôi',
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
         ),
@@ -269,7 +332,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
     );
   }
 
-  // ── Tab: Chọn phòng ───────────────────────────────────────────────
+  // ── Tab: Chọn phòng ────────────────────────────────────────
   Widget _buildRoomSelectionView() {
     if (_myAcceptedRooms.isEmpty) {
       return Center(
@@ -314,79 +377,254 @@ class _VerificationScreenState extends State<VerificationScreen> {
       );
     }
 
+    final pendingRooms = _myAcceptedRooms.where((r) => r.trangThaiPhong != 'Thành công').toList();
+    final doneRooms   = _myAcceptedRooms.where((r) => r.trangThaiPhong == 'Thành công').toList();
+
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
+        // ── Info banner ────────────────────────────────
         Container(
-          padding: const EdgeInsets.all(14),
-          margin: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          margin: const EdgeInsets.only(bottom: 16),
           decoration: BoxDecoration(
-            color: AppColors.primary.withOpacity(0.08),
+            gradient: LinearGradient(
+              colors: [AppColors.primary.withOpacity(0.08), AppColors.primary.withOpacity(0.04)],
+            ),
             borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.primary.withOpacity(0.15)),
           ),
           child: Row(children: [
-            const Icon(Icons.info_outline, color: AppColors.primary, size: 20),
-            const SizedBox(width: 10),
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withOpacity(0.12),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.local_shipping, color: AppColors.primary, size: 20),
+            ),
+            const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                'Bạn đang phụ trách ${_myAcceptedRooms.length} chuyến. Chọn phòng để bắt đầu xác nhận giao hàng.',
-                style: const TextStyle(fontSize: 13, color: AppColors.primary),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${pendingRooms.length} chuyến đang giao • ${doneRooms.length} đã xong',
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.primary),
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'Chọn chuyến để bắt đầu xác nhận giao hàng',
+                    style: TextStyle(fontSize: 12, color: AppColors.primary),
+                  ),
+                ],
               ),
             ),
           ]),
         ),
-        ..._myAcceptedRooms.map((room) => Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
-              elevation: 2,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: () {
-                  setState(() {
-                    _selectedRoom = room;
-                    _isLoading = true;
-                  });
-                  _loadOrders(room);
-                },
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(children: [
-                    Container(
-                      width: 50,
-                      height: 50,
-                      decoration: BoxDecoration(
-                        color:
-                            AppColors.primary.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(Icons.inventory_2,
-                          color: AppColors.primary, size: 26),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(room,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
-                                  fontFamily: 'monospace')),
-                          const Text('Xem danh sách & Xác nhận giao',
-                              style: TextStyle(
-                                  color: Colors.grey, fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.arrow_forward_ios,
-                        size: 16, color: Colors.grey),
-                  ]),
-                ),
-              ),
-            )),
+
+        // ── Chưa giao xong ──────────────────────────────
+        if (pendingRooms.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(children: [
+              Container(width: 3, height: 14, color: AppColors.primary,
+                  margin: const EdgeInsets.only(right: 8)),
+              Text('Đang giao (${pendingRooms.length})',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primary)),
+            ]),
+          ),
+          ...pendingRooms.map((room) => _buildRoomCard(room, isDone: false)),
+        ],
+
+        // ── Đã hoàn thành ────────────────────────────────
+        if (doneRooms.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 16, bottom: 8),
+            child: Row(children: [
+              Container(width: 3, height: 14, color: Colors.grey.shade400,
+                  margin: const EdgeInsets.only(right: 8)),
+              Text('Đã hoàn thành (${doneRooms.length})',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.grey.shade500)),
+            ]),
+          ),
+          ...doneRooms.map((room) => _buildRoomCard(room, isDone: true)),
+        ],
       ],
     );
+  }
+
+  Widget _buildRoomCard(RoomModel room, {required bool isDone}) {
+    final timeLabel = _formatRoomTime(room.thoiGianTao);
+    final isBepDone = room.trangThaiBep == 'Đã bàn giao';
+
+    return AnimatedOpacity(
+      opacity: isDone ? 0.55 : 1.0,
+      duration: const Duration(milliseconds: 200),
+      child: Card(
+        margin: const EdgeInsets.only(bottom: 10),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        elevation: isDone ? 0 : 2,
+        color: isDone ? Colors.grey.shade100 : Colors.white,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: isDone ? null : () {
+            setState(() {
+              _selectedRoom = room.maPhong;
+              _isLoading = true;
+            });
+            _loadOrders(room.maPhong);
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(children: [
+              Container(
+                width: 50,
+                height: 50,
+                decoration: BoxDecoration(
+                  color: isDone
+                      ? Colors.grey.shade200
+                      : AppColors.primary.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  isDone ? Icons.check_circle_outline : Icons.inventory_2,
+                  color: isDone ? Colors.grey.shade400 : AppColors.primary,
+                  size: 26,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _formatRoomName(room.maPhong),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: isDone ? Colors.grey.shade500 : Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    if (room.tenQuan != null && room.tenQuan!.isNotEmpty)
+                      Text(
+                        '🍜 ${room.tenQuan}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDone ? Colors.grey.shade400 : Colors.grey.shade700,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    const SizedBox(height: 4),
+                    Row(children: [
+                      Icon(Icons.access_time, size: 12,
+                          color: isDone ? Colors.grey.shade400 : Colors.grey.shade500),
+                      const SizedBox(width: 4),
+                      Text(
+                        timeLabel,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDone ? Colors.grey.shade400 : Colors.grey.shade600,
+                        ),
+                      ),
+                    ]),
+                  ],
+                ),
+              ),
+              // Badge trạng thái
+              if (isDone)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade200,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.check_circle, size: 13, color: Colors.grey.shade500),
+                    const SizedBox(width: 4),
+                    Text('Đã xong',
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey.shade500,
+                            fontWeight: FontWeight.bold)),
+                  ]),
+                )
+              else if (isBepDone)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade50,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: Colors.green.shade300),
+                      ),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.store, size: 12, color: Colors.green.shade700),
+                        const SizedBox(width: 4),
+                        Text('Đã lấy hàng',
+                            style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.green.shade700,
+                                fontWeight: FontWeight.bold)),
+                      ]),
+                    ),
+                    const SizedBox(height: 4),
+                    const Icon(Icons.arrow_forward_ios, size: 14, color: AppColors.primary),
+                  ],
+                )
+              else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.shade50,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: Colors.orange.shade200),
+                      ),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.schedule, size: 12, color: Colors.orange.shade700),
+                        const SizedBox(width: 4),
+                        Text('Đang chờ',
+                            style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.orange.shade700,
+                                fontWeight: FontWeight.bold)),
+                      ]),
+                    ),
+                    const SizedBox(height: 4),
+                    const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
+                  ],
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Format thời gian tạo phòng thành chuỗi hiển thị thân thiện
+  String _formatRoomTime(String thoiGianTao) {
+    if (thoiGianTao.isEmpty) return 'Không rõ giờ';
+    try {
+      final dt = DateTime.parse(thoiGianTao).toLocal();
+      final now = DateTime.now();
+      final diff = now.difference(dt);
+      if (diff.inMinutes < 1) return 'Vừa nhận';
+      if (diff.inMinutes < 60) return 'Nhận ${diff.inMinutes} phút trước';
+      if (diff.inHours < 24) {
+        final hh = dt.hour.toString().padLeft(2, '0');
+        final mm = dt.minute.toString().padLeft(2, '0');
+        return 'Nhận lúc $hh:$mm';
+      }
+      return 'Nhận ${dt.day}/${dt.month}';
+    } catch (_) {
+      return thoiGianTao;
+    }
   }
 
   // ── Tab: Danh sách đơn của phòng ─────────────────────────────────
@@ -410,6 +648,122 @@ class _VerificationScreenState extends State<VerificationScreen> {
       children: [
         // Summary bar
         _buildProgressSummary(done, total),
+        const SizedBox(height: 12),
+
+        // Thẻ Bàn giao cả chuyến sỉ tại Quán (Master Trip Handoff)
+        Builder(builder: (context) {
+          final isBanGiaoDone = _selectedRoom != null && _banGiaoSiiDoneRooms.contains(_selectedRoom);
+
+          if (isBanGiaoDone) {
+            return Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.green.shade50,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.green.shade300),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.green.shade600,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.check, color: Colors.white, size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('✅ ĐÃ NHẬN BÀN GIAO SỈ TỪ BẾP QUÁN',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.green)),
+                        SizedBox(height: 2),
+                        Text('Đã đối soát PIN Bàn giao sỉ thành công • Sẵn sàng đi giao tới Hub',
+                            style: TextStyle(fontSize: 11, color: Colors.black87)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          return Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.orange.shade50,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.orange.shade300),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('🏬 LẤY HÀNG SỈ TẠI BẾP', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.deepOrange)),
+                    Text('Bàn giao cả đợt qua PIN Chuyến / QR Quán', style: TextStyle(fontSize: 11, color: Colors.black87)),
+                  ],
+                ),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    String pinVal = '';
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('🔑 Bàn giao Chuyến Sỉ tại Quán'),
+                        content: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('Nhập Mã PIN Chuyến do Bếp cung cấp:', style: TextStyle(fontSize: 13)),
+                            const SizedBox(height: 10),
+                            TextField(
+                              autofocus: true,
+                              keyboardType: TextInputType.number,
+                              onChanged: (v) => pinVal = v,
+                              decoration: const InputDecoration(hintText: 'Nhập mã PIN', border: OutlineInputBorder()),
+                            ),
+                          ],
+                        ),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+                          ElevatedButton(
+                            onPressed: () => Navigator.pop(ctx, true),
+                            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                            child: const Text('Xác nhận bàn giao'),
+                          ),
+                        ],
+                      ),
+                    );
+
+                    if (ok == true && pinVal.isNotEmpty) {
+                      // Lấy PIN thực của phòng từ map (từ Firestore)
+                      final pinDung = _pinChuyenMap[_selectedRoom] ?? '';
+                      final res = await _controller.xacNhanPinChuyen(_selectedRoom!, pinVal, pinDung);
+                      if (res) {
+                        setState(() {
+                          _banGiaoSiiDoneRooms.add(_selectedRoom!);
+                        });
+                        _showSnack('🎉 Đã nhận bàn giao thành công cả chuyến sỉ từ Bếp!');
+                      } else {
+                        _showSnack('❌ Mã PIN Chuyến không đúng!', isError: true);
+                      }
+                    }
+                  },
+                  icon: const Icon(Icons.qr_code_scanner, size: 16),
+                  label: const Text('Bàn giao sỉ'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.deepOrange,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
         const SizedBox(height: 12),
         ..._orders.map((o) => _buildOrderCard(o)),
       ],
@@ -487,38 +841,51 @@ class _VerificationScreenState extends State<VerificationScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(children: [
-                CircleAvatar(
-                  backgroundColor: isVerified
-                      ? Colors.green.shade100
-                      : AppColors.primary.withOpacity(0.1),
-                  radius: 22,
-                  child: Text(
-                    order.tenKhachHang.isNotEmpty
-                        ? order.tenKhachHang[0].toUpperCase()
-                        : '?',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: isVerified
-                          ? Colors.green.shade700
-                          : AppColors.primary,
+              Expanded(
+                child: Row(children: [
+                  CircleAvatar(
+                    backgroundColor: isVerified
+                        ? Colors.green.shade100
+                        : AppColors.primary.withOpacity(0.1),
+                    radius: 22,
+                    child: Text(
+                      order.tenKhachHang.isNotEmpty
+                          ? order.tenKhachHang[0].toUpperCase()
+                          : '?',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        color: isVerified
+                            ? Colors.green.shade700
+                            : AppColors.primary,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(order.tenKhachHang,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 15)),
-                  Text(
-                    order.soDienThoaiKhach,
-                    style: TextStyle(
-                        color: Colors.grey.shade600, fontSize: 13),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(order.tenKhachHang,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 15)),
+                      Text(
+                        '📞 ${order.soDienThoaiKhach}',
+                        style: TextStyle(
+                            color: Colors.grey.shade600, fontSize: 12),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '📍 ${order.diaChiChiTiet.isNotEmpty ? order.diaChiChiTiet : "Địa chỉ cá nhân"}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: AppColors.primary, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ]),
                   ),
                 ]),
-              ]),
-              if (isVerified)
+              ),
+              if (isVerified) ...[
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
                       horizontal: 12, vertical: 5),
@@ -536,16 +903,28 @@ class _VerificationScreenState extends State<VerificationScreen> {
                             fontSize: 12)),
                   ]),
                 ),
+              ],
             ],
           ),
           const Divider(height: 16),
 
-          // ── Chi tiết món ──────────────────────────────────────
-          Text('Quán: ${order.tenQuan}',
-              style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey.shade600,
-                  fontStyle: FontStyle.italic)),
+          // ── Chi tiết món & Thời gian đặt ──────────────────────────────────────
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text('Quán: ${order.tenQuan}',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade700,
+                        fontWeight: FontWeight.w600)),
+              ),
+              const SizedBox(width: 8),
+              Text('🕒 Đặt lúc: ${order.thoiGianDatHienThi}',
+                  style: const TextStyle(fontSize: 11, color: Colors.black87, fontWeight: FontWeight.w500)),
+            ],
+          ),
           const SizedBox(height: 6),
           ...order.danhSachMonAn.map((item) => Padding(
                 padding: const EdgeInsets.only(bottom: 4),

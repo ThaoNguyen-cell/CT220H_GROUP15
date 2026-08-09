@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:shared/services/firebase_core.dart';
+import 'package:shared/shared.dart';
 import 'firebase_options.dart';
 import 'src/core/app_routes.dart';
 import 'src/core/app_colors.dart';
@@ -12,6 +12,7 @@ Future<void> main() async {
   await FirebaseCoreService.initialize(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+  TimeHelper.initFirestoreSync();
   await LoginController.khoiTaoPhienDangNhap();
   runApp(const GomDonUserApp());
 }
@@ -55,6 +56,9 @@ class GomDonUserApp extends StatelessWidget {
       ),
       initialRoute: AppRoutes.login,
       routes: AppRoutes.routes,
+      builder: (context, child) {
+        return DevTimeBar(child: child ?? const SizedBox());
+      },
     );
   }
 }

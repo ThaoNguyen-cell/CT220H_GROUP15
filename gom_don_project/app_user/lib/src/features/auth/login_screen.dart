@@ -173,16 +173,16 @@ class _LoginScreenState extends State<LoginScreen> {
               ]),
 
               // Test nhanh với mock data
-              const SizedBox(height: 12),
-              TextButton(
-                onPressed: () {
-                  _soDienThoaiCtrl.text = '0901234567';
-                  _matKhauCtrl.text = '123456';
-                },
-                child: const Text('🧪 Điền dữ liệu test (0901234567 / 123456)',
-                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-                ),
-              ),
+              // const SizedBox(height: 12),
+              // TextButton(
+              //   onPressed: () {
+              //     _soDienThoaiCtrl.text = '0901234567';
+              //     _matKhauCtrl.text = '123456';
+              //   },
+              //   child: const Text('🧪 Điền dữ liệu test (0901234567 / 123456)',
+              //     style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+              //   ),
+              // ),
             ],
           ),
         ),
