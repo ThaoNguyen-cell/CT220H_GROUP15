@@ -137,6 +137,13 @@ class _KitchenDashboardScreenState extends State<KitchenDashboardScreen> {
         backgroundColor: AppColors.roleMerchant,
         foregroundColor: Colors.white,
         elevation: 0,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Làm mới đơn',
+            onPressed: _loadRooms,
+          ),
+        ],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
@@ -177,92 +184,147 @@ class _KitchenDashboardScreenState extends State<KitchenDashboardScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                  // Banner thời gian & Mã PIN Chuyến Bàn Giao
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [AppColors.roleMerchantDark, AppColors.roleMerchant],
-                      ),
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.roleMerchant.withValues(alpha: 0.3),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.access_time_filled_rounded, color: Colors.white, size: 20),
-                            const SizedBox(width: 8),
-                            Text('⏰ 10:00 SÁNG - CHỐT SỈ THÀNH CÔNG (${selectedRoom.ngayGiaoHienThi})',
-                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text('🏠 MÃ PHÒNG GIAO TIẾP TÀI XẾ: ${selectedRoom.maPhongGiaoTiep}',
-                            style: const TextStyle(color: Colors.yellowAccent, fontWeight: FontWeight.bold, fontSize: 15, letterSpacing: 0.5)),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.4)),
+                  // Banner thời gian & Trạng thái Chuyến Gộp
+                  Builder(builder: (context) {
+                    final isGiaoXong = selectedRoom.trangThaiPhong == 'Đã giao';
+                    final isDaBanGiao = selectedRoom.trangThaiBep == 'Đã bàn giao';
+                    final isSanSang = selectedRoom.trangThaiBep == 'Sẵn sàng giao' || selectedRoom.trangThaiBep == 'Xong';
+
+                    List<Color> bannerGradient = [AppColors.roleMerchantDark, AppColors.roleMerchant];
+                    String titleText = '⏰ 10:00 SÁNG - CHỐT SỈ THÀNH CÔNG (${selectedRoom.ngayGiaoHienThi})';
+                    String subtitleText = '🏠 MÃ PHÒNG GIAO TIẾP TÀI XẾ: ${selectedRoom.maPhongGiaoTiep}';
+                    IconData bannerIcon = Icons.access_time_filled_rounded;
+
+                    if (isGiaoXong) {
+                      bannerGradient = [Colors.green.shade800, Colors.teal.shade700];
+                      titleText = '🎉 CHUYẾN HÀNG ĐÃ HOÀN THÀNH KẾT THÚC';
+                      subtitleText = '✅ Tài xế (${selectedRoom.tenTaiXe ?? "Tài xế"}) đã giao 100% đơn cho khách';
+                      bannerIcon = Icons.check_circle_rounded;
+                    } else if (isDaBanGiao) {
+                      bannerGradient = [Colors.blue.shade900, Colors.indigo.shade700];
+                      titleText = '🚚 ĐÃ BÀN GIAO SỈ CHO TÀI XẾ';
+                      subtitleText = '📦 Tài xế (${selectedRoom.tenTaiXe ?? "Tài xế"}) đã nhận hàng và đang đi giao';
+                      bannerIcon = Icons.local_shipping_rounded;
+                    } else if (isSanSang) {
+                      bannerGradient = [Colors.green.shade900, AppColors.roleMerchant];
+                      titleText = '🚀 SẴN SÀNG GIAO - CHỜ TÀI XẾ ĐẾN NHẬN';
+                      subtitleText = '🔑 Đưa mã PIN hoặc mở QR bên dưới cho Tài xế quét';
+                      bannerIcon = Icons.rocket_launch_rounded;
+                    }
+
+                    return Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(colors: bannerGradient),
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: bannerGradient.first.withValues(alpha: 0.3),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
                           ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        ],
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text('🔑 MÃ PIN BÀN GIAO CHUYẾN',
-                                      style: TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.bold)),
-                                  Text(maPinChuyen,
-                                      style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 4)),
-                                ],
-                              ),
-                              ElevatedButton.icon(
-                                onPressed: () {
-                                  showDialog(
-                                    context: context,
-                                    builder: (ctx) => AlertDialog(
-                                      title: const Text('🖼️ Mã QR Chuyến Sỉ Bàn Giao'),
-                                      content: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const Icon(Icons.qr_code_2_rounded, size: 140, color: AppColors.roleMerchant),
-                                          const SizedBox(height: 8),
-                                          Text('Mã PIN Chuyến: $maPinChuyen', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                          const Text('Tài xế đưa máy quét mã này để nhận cả chuyến', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                                        ],
-                                      ),
-                                      actions: [
-                                        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Đóng')),
-                                      ],
-                                    ),
-                                  );
-                                },
-                                icon: const Icon(Icons.qr_code_2, size: 18),
-                                label: const Text('Mở QR'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.white,
-                                  foregroundColor: AppColors.roleMerchant,
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              Icon(bannerIcon, color: Colors.white, size: 20),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  titleText,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
                                 ),
                               ),
                             ],
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
+                          const SizedBox(height: 8),
+                          Text(
+                            subtitleText,
+                            style: const TextStyle(color: Colors.yellowAccent, fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 0.5),
+                          ),
+                          const SizedBox(height: 12),
+
+                          if (isGiaoXong)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: Colors.white.withValues(alpha: 0.5)),
+                              ),
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.stars_rounded, color: Colors.yellowAccent, size: 22),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    '🏁 ĐƠN HÀNG ĐÃ HOÀN TẤT THÀNH CÔNG',
+                                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: Colors.white.withValues(alpha: 0.4)),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Text('🔑 MÃ PIN BÀN GIAO CHUYẾN',
+                                          style: TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.bold)),
+                                      Text(maPinChuyen,
+                                          style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 4)),
+                                    ],
+                                  ),
+                                  ElevatedButton.icon(
+                                    onPressed: () {
+                                      showDialog(
+                                        context: context,
+                                        builder: (ctx) => AlertDialog(
+                                          title: const Text('🖼️ Mã QR Chuyến Sỉ Bàn Giao'),
+                                          content: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.qr_code_2_rounded, size: 140, color: AppColors.roleMerchant),
+                                              const SizedBox(height: 8),
+                                              Text('Mã PIN Chuyến: $maPinChuyen', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                              const Text('Tài xế đưa máy quét mã này để nhận cả chuyến', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                                            ],
+                                          ),
+                                          actions: [
+                                            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Đóng')),
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(Icons.qr_code_2, size: 18),
+                                    label: const Text('Mở QR'),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: Colors.white,
+                                      foregroundColor: AppColors.roleMerchant,
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  }),
 
                   const SizedBox(height: 16),
 
@@ -293,6 +355,28 @@ class _KitchenDashboardScreenState extends State<KitchenDashboardScreen> {
                           isExpanded: true,
                           icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.roleMerchant),
                           items: _rooms.map((room) {
+                            final isGiaoXong = room.trangThaiPhong == 'Đã giao';
+                            final isDaBanGiao = room.trangThaiBep == 'Đã bàn giao';
+                            final isSanSang = room.trangThaiBep == 'Sẵn sàng giao' || room.trangThaiBep == 'Xong';
+
+                            String badgeText = '${room.tongSoMon} món';
+                            Color badgeBg = AppColors.roleMerchant.withValues(alpha: 0.12);
+                            Color badgeFg = AppColors.roleMerchant;
+
+                            if (isGiaoXong) {
+                              badgeText = '🎉 Đã giao xong';
+                              badgeBg = Colors.green.shade100;
+                              badgeFg = Colors.green.shade800;
+                            } else if (isDaBanGiao) {
+                              badgeText = '🚚 Đã bàn giao';
+                              badgeBg = Colors.blue.shade100;
+                              badgeFg = Colors.blue.shade800;
+                            } else if (isSanSang) {
+                              badgeText = '🚀 Sẵn sàng';
+                              badgeBg = Colors.green.shade100;
+                              badgeFg = Colors.green.shade800;
+                            }
+
                             return DropdownMenuItem<String>(
                               value: room.maPhong,
                               child: Row(
@@ -308,11 +392,11 @@ class _KitchenDashboardScreenState extends State<KitchenDashboardScreen> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                     decoration: BoxDecoration(
-                                      color: AppColors.roleMerchant.withValues(alpha: 0.12),
+                                      color: badgeBg,
                                       borderRadius: BorderRadius.circular(12),
                                     ),
-                                    child: Text('${room.tongSoMon} món',
-                                        style: const TextStyle(fontSize: 12, color: AppColors.roleMerchant, fontWeight: FontWeight.bold)),
+                                    child: Text(badgeText,
+                                        style: TextStyle(fontSize: 11, color: badgeFg, fontWeight: FontWeight.bold)),
                                   ),
                                 ],
                               ),

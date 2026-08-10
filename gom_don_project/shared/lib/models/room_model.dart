@@ -13,12 +13,13 @@ class RoomModel {
   final String thoiGianTao;        // ISO String: "2026-07-07T08:00:00Z"
   final String ngayGiao;           // VD: "2026-07-08"
   final int banKinhHienTai;        // 500m → mở rộng 1000m lúc 9h30
-  final String trangThaiPhong;     // "Đang gom" | "Thành công" | "Thất bại"
+  final String trangThaiPhong;     // "Đang gom" | "Thành công" | "Thất bại" | "Đang giao" | "Đã giao"
   final String trangThaiBep;       // "Chờ chốt" | "Đang nấu" | "Đang đóng gói" | "Sẵn sàng giao" | "Đã bàn giao"
   final String maPinChuyen;        // Mã PIN 4 số của Chuyến Gộp cho Bếp (VD: "6868")
   final int soThanhVien;           // Số người đã vào phòng
   final int tongSoMon;             // Tổng số lượng món trong phòng
   final List<String> danhSachHubGop; // Danh sách các Hub đã gộp vào phòng này
+  final String? maPhongChinh;      // null = phòng chính; != null = phòng PHỤ đã gộp vào phòng chính này
 
   RoomModel({
     required this.maPhong,
@@ -36,6 +37,7 @@ class RoomModel {
     this.soThanhVien = 0,
     this.tongSoMon = 0,
     this.danhSachHubGop = const [],
+    this.maPhongChinh,
   });
 
   factory RoomModel.fromJson(Map<String, dynamic> json) {
@@ -55,6 +57,7 @@ class RoomModel {
       soThanhVien: json['SoThanhVien'] ?? json['soThanhVien'] ?? 0,
       tongSoMon: json['TongSoMon'] ?? json['tongSoMon'] ?? 0,
       danhSachHubGop: List<String>.from(json['DanhSachHubGop'] ?? json['danhSachHubGop'] ?? []),
+      maPhongChinh: (json['MaPhongChinh'] ?? json['maPhongChinh'])?.toString(),
     );
   }
 
@@ -74,6 +77,7 @@ class RoomModel {
     'SoThanhVien': soThanhVien,
     'TongSoMon': tongSoMon,
     'DanhSachHubGop': danhSachHubGop,
+    if (maPhongChinh != null) 'MaPhongChinh': maPhongChinh,
   };
 
   RoomModel copyWith({
@@ -92,6 +96,8 @@ class RoomModel {
     int? soThanhVien,
     int? tongSoMon,
     List<String>? danhSachHubGop,
+    String? maPhongChinh,
+    bool clearMaPhongChinh = false,
   }) {
     return RoomModel(
       maPhong: maPhong ?? this.maPhong,
@@ -109,6 +115,7 @@ class RoomModel {
       soThanhVien: soThanhVien ?? this.soThanhVien,
       tongSoMon: tongSoMon ?? this.tongSoMon,
       danhSachHubGop: danhSachHubGop ?? this.danhSachHubGop,
+      maPhongChinh: clearMaPhongChinh ? null : (maPhongChinh ?? this.maPhongChinh),
     );
   }
 
@@ -118,6 +125,8 @@ class RoomModel {
   bool get daNhanTaiXe => maTaiXe != null;
   bool get daMoRongBanKinh => banKinhHienTai > 500;
   bool get dangGopHub => danhSachHubGop.isNotEmpty;
+  /// true nếu đây là phòng PHỤ đã gộp vào phòng chính khác → KHÔNG hiển thị cho Tài xế
+  bool get laPhongPhu => maPhongChinh != null && maPhongChinh!.isNotEmpty;
   /// Mã phòng định dạng đẹp dùng cho Tài xế 🤝 Chủ quán giao tiếp
   String get maPhongGiaoTiep {
     if (maPhong.startsWith('PHONG') || maPhong.startsWith('MP')) {

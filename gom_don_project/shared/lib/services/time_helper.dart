@@ -103,6 +103,25 @@ class TimeHelper {
     return '${ngayGiao.year}-${_pad(ngayGiao.month)}-${_pad(ngayGiao.day)}';
   }
 
+  /// Lấy ngày của PHIÊN HIỆN TẠI — LUÔN là ngày thực tế hôm nay (DateTime.now()).
+  /// Phiên GomĐơn = từ 10h hôm qua đến 10h hôm nay.
+  /// KHÔNG phụ thuộc mock time vì đây là ngày để tìm phòng, không phải ngày để đặt đơn.
+  static String layNgayPhienHienTai() {
+    final realNow = DateTime.now();
+    return '${realNow.year}-${_pad(realNow.month)}-${_pad(realNow.day)}';
+  }
+
+  /// Lấy danh sách các ngày cần quét khi tìm phòng gom đơn.
+  /// Bao gồm:
+  ///   1. Ngày thực tế hôm nay (luôn có — các phòng tạo trong ngày)
+  ///   2. Ngày giao (có thể là ngày mai nếu > 10h) — để bắt kịp phòng đặt sớm ngày mai
+  /// Trả về Set<String> để đảm bảo không trùng lặp.
+  static Set<String> layDanhSachNgayPhien() {
+    final hienTai = layNgayPhienHienTai();
+    final ngayGiao = tinhNgayGiao();
+    return {hienTai, ngayGiao};
+  }
+
   /// Tính thời điểm chốt đơn (10h00 hôm nay hoặc ngày mai)
   static DateTime tinhThoiDiemChot() {
     final current = now;
@@ -143,6 +162,14 @@ class TimeHelper {
     if (daQua10h) return false;
     final remaining = tinhThoiGianConLai();
     return remaining.inMinutes < 30 && remaining.inMinutes > 0;
+  }
+
+  /// Kiểm tra đã quá mốc 09:30 AM chưa (Mốc nới rộng bán kính từ 500m -> 1000m & gộp Hub)
+  static bool get daQua9h30 {
+    final current = now;
+    if (current.hour > 9) return true;
+    if (current.hour == 9 && current.minute >= 30) return true;
+    return false;
   }
 
   /// Kiểm tra đã quá giờ chốt (10:00 AM) trong ngày hôm nay

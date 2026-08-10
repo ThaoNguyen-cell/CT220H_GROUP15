@@ -57,8 +57,8 @@ class MockData {
     HubModel(
       maHub: 'HUB_CR02',
       tenHub: 'Hub KCN Hưng Phú 1 (Võ Nguyên Giáp)',
-      kinhDo: 105.7530,
-      viDo: 10.0070,
+      kinhDo: 105.7485,
+      viDo: 10.0030,
       banKinhMacDinh: 500,
       diaChi: 'Đại lộ Võ Nguyên Giáp, P. Hưng Phú, Q. Cái Răng',
       dangHoatDong: true,

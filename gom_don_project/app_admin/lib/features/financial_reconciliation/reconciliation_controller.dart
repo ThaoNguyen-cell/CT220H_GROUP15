@@ -25,13 +25,15 @@ class ReconciliationController {
 
     try {
       Query query = _db.collection('orders');
-
-      // Chỉ lấy các đơn đã hoàn thành (bỏ trạng thái "Chờ chốt")
-      // Nếu muốn lọc theo ngày, thêm where clause ở đây
       final snapshot = await query.get();
+
+      // Chỉ lấy đơn đã hoàn thành để báo cáo tài chính chính xác
+      // Loại bỏ: 'Chờ chốt', 'Đang gom', 'Đang giao' (chưa giao xong)
+      const trangThaiHoanThanh = {'Thành công', 'Đã giao', 'Đã hủy tự động', 'Thất bại'};
       final orders = snapshot.docs
           .map((doc) =>
               OrderModel.fromJson({...doc.data() as Map, 'MaDonHang': doc.id}))
+          .where((o) => trangThaiHoanThanh.contains(o.trangThaiDonHang))
           .toList();
 
       return _applyFilter(orders, tuNgay, denNgay);

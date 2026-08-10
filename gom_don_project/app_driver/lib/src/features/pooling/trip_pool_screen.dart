@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'trip_pool_controller.dart';
 import '../delivery/verification_screen.dart';
 import '../../core/driver_auth_helper.dart';
+import 'package:shared/services/time_helper.dart';
 
 /// Màn hình Danh sách Chuyến xe – Hiển thị sau 10:05
 /// Tài xế nhìn thấy tất cả phòng gom thành công cần giao
@@ -29,11 +30,17 @@ class _TripPoolScreenState extends State<TripPoolScreen>
     _shimmerController =
         AnimationController(vsync: this, duration: const Duration(seconds: 2))
           ..repeat();
+    TimeHelper.timeNotifier.addListener(_onTimeChanged);
     _loadRooms();
+  }
+
+  void _onTimeChanged() {
+    if (mounted) _loadRooms();
   }
 
   @override
   void dispose() {
+    TimeHelper.timeNotifier.removeListener(_onTimeChanged);
     _shimmerController.dispose();
     super.dispose();
   }
@@ -156,48 +163,16 @@ class _TripPoolScreenState extends State<TripPoolScreen>
     if (success) {
       _loadRooms();
       if (!mounted) return;
-      // Hỏi xem giao ngay không
-      final deliverNow = await showDialog<bool>(
-        context: context,
-        builder: (_) => AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Text('🎉 Nhận chuyến thành công!',
-              style: TextStyle(fontWeight: FontWeight.bold)),
-          content: Text(
-              'Bạn có muốn đi giao hàng cho phòng ${room.maPhong} ngay bây giờ không?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child:
-                  const Text('Để sau', style: TextStyle(color: Colors.grey)),
-            ),
-            ElevatedButton.icon(
-              onPressed: () => Navigator.pop(context, true),
-              icon: const Icon(Icons.delivery_dining, size: 18),
-              label: const Text('Giao ngay!'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10)),
-              ),
-            ),
-          ],
+      // Chuyển thẳng sang trang "Chuyến xe của tôi" mở phòng vừa nhận
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => VerificationScreen(maPhong: room.maPhong),
         ),
       );
-
-      if (deliverNow == true && mounted) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) =>
-                VerificationScreen(maPhong: room.maPhong),
-          ),
-        );
-      }
     }
   }
+
 
   void _showLoadingDialog(String message) {
     showDialog(
@@ -297,33 +272,41 @@ class _TripPoolScreenState extends State<TripPoolScreen>
 
   // ── Empty state ───────────────────────────────────────────────────
   Widget _buildEmptyState() {
+    final daQua10h = TimeHelper.daQua10h;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.no_transfer_rounded, size: 90,
-                color: Colors.grey.shade300),
+            Icon(
+              daQua10h ? Icons.no_transfer_rounded : Icons.access_time_filled_rounded,
+              size: 90,
+              color: daQua10h ? Colors.grey.shade300 : Colors.orange.shade400,
+            ),
             const SizedBox(height: 20),
-            const Text(
-              'Không có chuyến xe nào!',
+            Text(
+              daQua10h ? 'Không có chuyến xe nào!' : '⏳ Chưa đến giờ chốt đơn (10:00 AM)',
               style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.grey),
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: daQua10h ? Colors.grey : Colors.orange.shade800,
+              ),
+              textAlign: TextAlign.center,
             ),
             const SizedBox(height: 10),
             Text(
-              'Các phòng gom thành công sẽ hiển thị ở đây sau 10:05 sáng.',
+              daQua10h
+                  ? 'Hiện chưa có phòng gom mới chốt thành công cần giao.'
+                  : 'Hệ thống đang tiến hành gom đơn đến 10:00 AM.\nSau 10:00 AM, các phòng gom chốt THÀNH CÔNG sẽ tự động xuất hiện ở đây để bạn nhận chuyến.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey.shade500, fontSize: 14),
+              style: TextStyle(color: Colors.grey.shade600, fontSize: 14, height: 1.4),
             ),
             const SizedBox(height: 24),
             OutlinedButton.icon(
               onPressed: _loadRooms,
               icon: const Icon(Icons.refresh),
-              label: const Text('Tải lại'),
+              label: const Text('Làm mới'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.primary,
                 side: const BorderSide(color: AppColors.primary),
@@ -336,6 +319,7 @@ class _TripPoolScreenState extends State<TripPoolScreen>
       ),
     );
   }
+
 
   // ── Room card ─────────────────────────────────────────────────────
   Widget _buildRoomCard(RoomModel room) {
@@ -425,18 +409,26 @@ class _TripPoolScreenState extends State<TripPoolScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Thông tin Hub và ngày giao
-                Row(children: [
-                  _buildInfoChip(
-                      Icons.location_city, 'Hub: ${room.maHubGoc}',
-                      Colors.blue),
-                  const SizedBox(width: 8),
-                  _buildInfoChip(
-                      Icons.calendar_today,
-                      room.ngayGiao.isEmpty
-                          ? 'Hôm nay'
-                          : _formatDate(room.ngayGiao),
-                      Colors.orange),
-                ]),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    _buildInfoChip(
+                        Icons.location_city, 'Hub: ${room.maHubGoc}',
+                        Colors.blue),
+                    _buildInfoChip(
+                        Icons.calendar_today,
+                        room.ngayGiao.isEmpty
+                            ? 'Hôm nay'
+                            : _formatDate(room.ngayGiao),
+                        Colors.orange),
+                    if (room.danhSachHubGop.isNotEmpty)
+                      _buildInfoChip(
+                          Icons.hub,
+                          '🔗 Đã gộp Hub: ${room.danhSachHubGop.join(", ")}',
+                          Colors.indigo),
+                  ],
+                ),
                 const SizedBox(height: 12),
 
                 // Số liệu
@@ -460,12 +452,13 @@ class _TripPoolScreenState extends State<TripPoolScreen>
                   Expanded(
                     child: _buildMetric(
                       Icons.route_rounded,
-                      '500m',
+                      '${room.banKinhHienTai}m',
                       'Bán kính',
                       Colors.purple,
                     ),
                   ),
                 ]),
+
                 const SizedBox(height: 14),
 
                 // Nút nhận chuyến

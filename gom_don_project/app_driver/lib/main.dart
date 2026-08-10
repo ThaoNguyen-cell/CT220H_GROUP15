@@ -12,6 +12,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await FirebaseCoreService.initialize(
       options: DefaultFirebaseOptions.currentPlatform);
+  TimeHelper.initFirestoreSync();
   runApp(const GomDonDriverApp());
 }
 
@@ -38,10 +39,13 @@ class GomDonDriverApp extends StatelessWidget {
         '/register': (context) => const DriverRegisterScreen(),
         '/home':  (context) => const DriverHomeScreen(),
       },
-      builder: (context, child) => child ?? const SizedBox(),
+      builder: (context, child) {
+        return DevTimeBar(child: child ?? const SizedBox());
+      },
     );
   }
 }
+
 
 class DriverHomeScreen extends StatefulWidget {
   const DriverHomeScreen({super.key});

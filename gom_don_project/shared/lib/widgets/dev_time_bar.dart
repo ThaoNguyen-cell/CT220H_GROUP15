@@ -1,6 +1,9 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../services/firebase_core.dart';
 import '../services/time_helper.dart';
+import '../test/mock_data.dart';
 
 /// Widget Thanh Điều Chỉnh Thời Gian Giả Lập (Dev Mock Time Bar)
 /// Chỉ hiển thị khi chạy ở chế độ Debug (`kDebugMode`).
@@ -199,6 +202,18 @@ class _DevTimeBarState extends State<DevTimeBar> {
                                           color: Colors.blue,
                                           onTap: () => TimeHelper.resetToRealTime(),
                                         ),
+                                      // Nút reset phòng test — đặt lại "Thành công" → "Đang gom"
+                                      _buildPresetChip(
+                                        label: '🏠 Reset Phòng Dev',
+                                        color: Colors.teal,
+                                        onTap: () => _resetPhongDevTest(context),
+                                      ),
+                                      // Nút đồng bộ tọa độ Hub lên Firestore
+                                      _buildPresetChip(
+                                        label: '🗺️ Sync Hubs',
+                                        color: Colors.indigo,
+                                        onTap: () => _syncHubsToFirestore(context),
+                                      ),
                                     ],
                                   ),
 
@@ -275,6 +290,109 @@ class _DevTimeBarState extends State<DevTimeBar> {
         ),
       ),
     );
+  }
+
+  /// Đồng bộ tọa độ Hub từ MockData lên Firestore (dùng khi test gộp phòng)
+  Future<void> _syncHubsToFirestore(BuildContext context) async {
+    if (!FirebaseCoreService.isInitialized) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('⚠️ Firebase chưa kết nối!'),
+            backgroundColor: Colors.red,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
+    try {
+      final db = FirebaseFirestore.instance;
+      int count = 0;
+      for (final hub in MockData.mockHubs) {
+        await db.collection('hubs').doc(hub.maHub).set(
+          hub.toJson(),
+          SetOptions(merge: true),
+        );
+        count++;
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('✅ Đã sync $count Hubs lên Firestore (HUB_CR01↔HUB_CR02 = 700m)!'),
+            backgroundColor: Colors.indigo,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      print('❌ Lỗi sync hubs: $e');
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('❌ Lỗi sync Hubs: $e'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _resetPhongDevTest(BuildContext context) async {
+    // 1. Chỉnh giờ giả lập sang 9h45
+    await TimeHelper.setMockHourMinute(9, 45);
+
+    // 2. Reset MockData
+    for (int i = 0; i < MockData.mockRooms.length; i++) {
+      MockData.mockRooms[i] = MockData.mockRooms[i].copyWith(
+        trangThaiPhong: 'Đang gom',
+        banKinhHienTai: 500,
+        danhSachHubGop: [],
+      );
+    }
+
+    // 3. Reset Firestore
+    if (FirebaseCoreService.isInitialized) {
+      try {
+        final db = FirebaseFirestore.instance;
+        final roomSnap = await db.collection('rooms').get();
+        final batch = db.batch();
+
+        for (var doc in roomSnap.docs) {
+          batch.update(doc.reference, {
+            'TrangThaiPhong': 'Đang gom',
+            'trangThaiPhong': 'Đang gom',
+            'BanKinhHienTai': 500,
+            'banKinhHienTai': 500,
+            'DanhSachHubGop': [],
+            'danhSachHubGop': [],
+          });
+        }
+
+        final orderSnap = await db.collection('orders').get();
+        for (var doc in orderSnap.docs) {
+          batch.update(doc.reference, {
+            'TrangThaiDonHang': 'Chờ chốt',
+            'trangThaiDonHang': 'Chờ chốt',
+          });
+        }
+
+        await batch.commit();
+      } catch (e) {
+        print('❌ Lỗi _resetPhongDevTest Firestore: $e');
+      }
+    }
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('✅ Đã reset toàn bộ phòng & đơn hàng về "Đang gom" (9h45)! Hãy bấm "Làm mới" trên Home.'),
+          backgroundColor: Colors.teal,
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
   }
 
   String _twoDigits(int n) => n.toString().padLeft(2, '0');

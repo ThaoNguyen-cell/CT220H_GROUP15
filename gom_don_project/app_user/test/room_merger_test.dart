@@ -135,7 +135,7 @@ void main() {
       expect(phongCapNhat.danhSachHubGop, contains('HUB_CR02'));
       
       final phongNguonUpdated = MockData.mockRooms.firstWhere((r) => r.maPhong == 'ROOM_SRC_02');
-      expect(phongNguonUpdated.trangThaiPhong, equals('Da gop'));
+      expect(phongNguonUpdated.trangThaiPhong, equals('Thành công'));
 
       final donChuyen = MockData.mockOrders.firstWhere((o) => o.maDonHang == 'DH_SRC_01');
       expect(donChuyen.maPhong, equals('ROOM_DES_01'));

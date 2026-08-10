@@ -159,6 +159,33 @@ class VerificationController {
         }
 
         print('✅ Đơn $maDonHang đã giao thành công và hoàn tiền ship $tienHoan cho khách!');
+
+        // Kiểm tra xem tất cả đơn trong phòng đã hoàn thành chưa → đổi phòng sang "Đã giao"
+        try {
+          final maPhong = (await _db.collection('orders').doc(maDonHang).get())
+              .data()?['MaPhong'] ?? '';
+          if (maPhong.isNotEmpty) {
+            final snap = await _db.collection('orders')
+                .where('MaPhong', isEqualTo: maPhong)
+                .get();
+            final allDone = snap.docs.every((d) {
+              final st = (d.data()['TrangThaiDonHang'] ??
+                          d.data()['trangThaiDonHang'] ?? '').toString();
+              return st == 'Thành công' || st == 'Đã hủy tự động';
+            });
+            if (allDone && snap.docs.isNotEmpty) {
+              await _db.collection('rooms').doc(maPhong).update({
+                'TrangThaiPhong': 'Đã giao',
+                'trangThaiPhong': 'Đã giao',
+                'ThoiGianGiaoXong': DateTime.now().toIso8601String(),
+              });
+              print('🏁 Phòng $maPhong → Đã giao xong tất cả đơn!');
+            }
+          }
+        } catch (e) {
+          print('⚠️ Lỗi kiểm tra trạng thái phòng sau giao hàng: $e');
+        }
+
         return true;
       }
       return false;

@@ -30,7 +30,13 @@ class MockDataSeeder {
       await docRef.set(driver.toJson(), SetOptions(merge: true));
     }
 
-    print("=======> CHỈ NẠP & DI CHUYỂN TÀI XẾ SANG COLLECTION DRIVERS THÀNH CÔNG! <=======");
+    // 3. Đồng bộ danh sách Hubs từ MockData.mockHubs lên collection 'hubs'
+    for (final hub in MockData.mockHubs) {
+      final docRef = _db.collection('hubs').doc(hub.maHub);
+      await docRef.set(hub.toJson(), SetOptions(merge: true));
+    }
+
+    print("=======> NẠP THÀNH CÔNG TÀI XẾ & HUBS LÊN CLOUD FIRESTORE! <=======");
   }
 
   static Future<void> seedHubs() async => seedAllData();

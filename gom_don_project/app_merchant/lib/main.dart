@@ -5,6 +5,7 @@ import 'package:shared/theme/app_colors.dart';
 import 'firebase_options.dart';
 import 'features/bulk_order/kitchen_dashboard_controller.dart';
 import 'features/bulk_order/kitchen_dashboard_screen.dart';
+import 'features/bulk_order/order_history_merchant_screen.dart';
 import 'features/menu/menu_management_screen.dart';
 import 'features/analytics/merchant_analytics_screen.dart';
 import 'features/profile/merchant_profile_screen.dart';
@@ -74,6 +75,7 @@ class _MerchantHomeScreenState extends State<MerchantHomeScreen> {
   Widget build(BuildContext context) {
     final List<Widget> pages = [
       KitchenDashboardScreen(maQuan: _maQuan),
+      OrderHistoryMerchantScreen(maQuan: _maQuan),
       MenuManagementScreen(maQuan: _maQuan),
       MerchantAnalyticsScreen(maQuan: _maQuan),
       MerchantProfileScreen(maQuan: _maQuan),
@@ -109,6 +111,11 @@ class _MerchantHomeScreenState extends State<MerchantHomeScreen> {
               icon: Icon(Icons.soup_kitchen_outlined),
               activeIcon: Icon(Icons.soup_kitchen_rounded),
               label: 'Quản Lý Bếp',
+            ),
+            BottomNavigationBarStyleItem(
+              icon: Icon(Icons.history_outlined),
+              activeIcon: Icon(Icons.history_rounded),
+              label: 'Lịch Sử',
             ),
             BottomNavigationBarStyleItem(
               icon: Icon(Icons.restaurant_menu_outlined),

@@ -129,7 +129,8 @@ class OrderModel {
   int get tongThanhToan => tongTienMon + phiShipThucTe;
 
   /// Tiền được hoàn (phần ship được giảm sau gom thành công)
-  int get tienDuocHoan => soTienTamKhoa - tongThanhToan;
+  /// Luôn >= 0: phòng trường hợp phiShipThucTe bằng hoặc gần bằng phiShipGoc
+  int get tienDuocHoan => (soTienTamKhoa - tongThanhToan).clamp(0, soTienTamKhoa);
 
   bool get choChot => trangThaiDonHang == 'Chờ chốt';
   bool get thanhCong => trangThaiDonHang == 'Thành công';

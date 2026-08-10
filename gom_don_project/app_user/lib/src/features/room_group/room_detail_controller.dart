@@ -125,7 +125,7 @@ class RoomDetailController {
         maQuan: maQuan,
         tenQuan: tenQuan,
         thoiGianTao: TimeHelper.now.toIso8601String(),
-        ngayGiao: ngayGiao,
+        ngayGiao: ngaySuDung, // Dùng ngày thực tế, không phải tinhNgayGiao() có thể là ngày mai
       );
     }
   }

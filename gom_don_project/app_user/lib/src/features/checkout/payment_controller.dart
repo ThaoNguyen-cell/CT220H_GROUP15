@@ -1,10 +1,13 @@
 import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared/models/order_model.dart';
+import 'package:shared/models/room_model.dart';
 import 'package:shared/models/wallet_transaction_model.dart';
 import 'package:shared/test/mock_data.dart';
 import '../auth/login_controller.dart';
-import '../../core/utils/time_helper.dart';
+import 'package:shared/services/time_helper.dart';
+import '../../core/utils/room_merger_service.dart';
+import '../home/home_controller.dart';
 
 /// Kết quả sau khi đặt hàng
 class PlaceOrderResult {
@@ -262,6 +265,24 @@ class PaymentController {
       final idx = MockData.mockUsers.indexWhere((u) => u.maKhachHang == user!.maKhachHang);
       if (idx >= 0) {
         MockData.mockUsers[idx] = updatedUser;
+      }
+
+      // Tự động kích hoạt gộp Hub nếu đặt đơn sau 9h30 và phòng < 6 người
+      if (TimeHelper.daQua9h30) {
+        try {
+          final hubModel = await HomeController().layHubHienTai();
+          if (hubModel != null) {
+            final roomSnap = await _db.collection('rooms').doc(maPhong).get();
+            if (roomSnap.exists) {
+              final roomModel = RoomModel.fromJson({...roomSnap.data()!, 'MaPhong': maPhong});
+              if (roomModel.soThanhVien < 6) {
+                await RoomMergerService.chayLogicGopHub(roomModel, hubModel);
+              }
+            }
+          }
+        } catch (e) {
+          print('⚠️ Lỗi tự động gộp Hub sau thanh toán: $e');
+        }
       }
 
       return PlaceOrderResult(

@@ -6,7 +6,7 @@ import 'package:shared/models/order_model.dart';
 import 'package:shared/services/firebase_core.dart';
 import 'package:shared/test/mock_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../core/utils/time_helper.dart';
+import 'package:shared/services/time_helper.dart';
 import '../../core/utils/room_merger_service.dart';
 
 /// Controller cho HomeScreen — quản lý hub hiện tại, phòng gom đơn và logic đổi hub
@@ -84,77 +84,152 @@ class HomeController {
     return [hubId];
   }
 
-  /// Lấy 2 ngày cần tìm phòng: ngày hôm nay thực tế + ngày giao (có thể là ngày mai)
-  List<String> _getNgayCanTimPhong() {
-    final realNow = DateTime.now();
-    final today = '${realNow.year}-${realNow.month.toString().padLeft(2, '0')}-${realNow.day.toString().padLeft(2, '0')}';
-    final ngayGiao = TimeHelper.tinhNgayGiao();
-    // Trả về cả 2 để không bỏ sót phòng nào dù giờ thực hay giờ giả lập
-    return {today, ngayGiao}.toList();
-  }
+  /// Lấy danh sách các ngày cần quét khi tìm phòng gom đơn.
+  /// Phiên hôm nay = từ 10h hôm qua đến 10h hôm nay.
+  /// Dùng TimeHelper.layDanhSachNgayPhien() để tất cả các nơi trong hệ thống nhất quán.
+  Set<String> _getNgayCanTimPhong() => TimeHelper.layDanhSachNgayPhien();
 
-  /// Lấy danh sách phòng đang hoạt động của hub hôm nay
-  /// Trả về list rỗng nếu chưa có phòng nào
+  /// Lấy danh sách phòng đang hoạt động của hub trong phiên hôm nay.
+  /// Phiên hôm nay = từ 10h hôm qua đến 10h hôm nay.
+  /// Tự động gộp các phòng lân cận nếu qua mốc 9h30 AM.
   Future<List<RoomModel>> layPhongHoatDong(String? maHub) async {
-    final ngayList = _getNgayCanTimPhong();
-    final aliases = maHub != null ? _getHubAliases(maHub) : <String>[];
+    final ngayPhien = _getNgayCanTimPhong(); // Set<String>
+    final currentHub = await layHubHienTai();
+    final isAfter9h30 = TimeHelper.daQua9h30;
 
     if (!FirebaseCoreService.isInitialized) {
       await Future.delayed(const Duration(milliseconds: 300));
-      return MockData.mockRooms
-          .where((r) =>
-              (aliases.isEmpty ||
-               aliases.contains(r.maHubGoc) ||
-               r.danhSachHubGop.any((h) => aliases.contains(h))) &&
-              r.dangGom)
-          .toList();
+
+      // Gộp phòng nếu qua 9h30 và phòng chưa mở rộng bán kính
+      if (isAfter9h30 && currentHub != null) {
+        final roomsToMerge = MockData.mockRooms.where(
+          (r) => r.dangGom && r.banKinhHienTai < 1000 // Chỉ gộp khi chưa mở rộng
+        ).toList();
+        for (var room in roomsToMerge) {
+          if (RoomMergerService.canNoRong(room)) {
+            await RoomMergerService.chayLogicGopHub(room, currentHub);
+          }
+        }
+      }
+
+      final aliases = maHub != null ? _getHubAliases(maHub) : <String>[];
+      final nearbyHubIds = <String>{...aliases};
+      if (isAfter9h30 && currentHub != null) {
+        final nearby = RoomMergerService.timHubTrongBanKinh(currentHub, 1000.0);
+        nearbyHubIds.addAll(nearby.map((h) => h.maHub));
+      }
+
+      return MockData.mockRooms.where((r) {
+        // Filter 1: Trạng thái đang gom
+        if (!r.dangGom) return false;
+        // Filter 2: Ngày thuộc phiên hôm nay
+        if (r.ngayGiao.isNotEmpty && !ngayPhien.contains(r.ngayGiao)) return false;
+        // Filter 3: Hub hợp lệ (nếu có Hub filter)
+        if (nearbyHubIds.isEmpty) return true;
+        return nearbyHubIds.contains(r.maHubGoc) ||
+               r.danhSachHubGop.any((h) => nearbyHubIds.contains(h));
+      }).toList();
     }
 
     try {
-      // Quét TOÀN BỘ collection rooms, không dùng indexed query
-      // để tránh lỗi "no index" trên Firestore
+      if (_hubsCache.isEmpty) await _napCacheHubs();
+      final allHubs = _hubsCache;
+
+      // Bước 1: Lấy tất cả phòng đang gom của phiên hôm nay từ Firestore
       final allDocs = await _db.collection('rooms').get();
+      print('📂 Tổng doc trong collection rooms: ${allDocs.docs.length}');
 
       final List<RoomModel> allActive = [];
       for (var doc in allDocs.docs) {
         try {
           final data = doc.data();
           final rTrangThai = (data['TrangThaiPhong'] ?? data['trangThaiPhong'] ?? '').toString().trim();
-          // So sánh robust: cả exact match và contains 'gom' (tránh vấn đề encoding Unicode)
+          final rNgayGiao = (data['NgayGiao'] ?? data['ngayGiao'] ?? '').toString().trim();
+
+          // Kiểm tra trạng thái đang gom
           final isDangGom = rTrangThai == 'Đang gom' ||
               rTrangThai.toLowerCase().contains('ang gom') ||
               rTrangThai.toLowerCase().contains('dang gom');
-          if (isDangGom) {
-            final room = RoomModel.fromJson({...data, 'MaPhong': doc.id});
-            allActive.add(room);
+
+          // Kiểm tra ngày thuộc phiên hôm nay
+          final isHopLe = rNgayGiao.isEmpty || ngayPhien.contains(rNgayGiao);
+
+          print('  📄 ${doc.id}: TrangThaiPhong="$rTrangThai" NgayGiao="$rNgayGiao" isDangGom=$isDangGom isHopLe=$isHopLe');
+
+          if (isDangGom && isHopLe) {
+            allActive.add(RoomModel.fromJson({...data, 'MaPhong': doc.id}));
           }
         } catch (parseErr) {
           print('⚠️ Bỏ qua doc ${doc.id} do lỗi parse: $parseErr');
         }
       }
 
-      print('🔍 Tìm thấy ${allActive.length} phòng Đang gom từ Firestore');
+      print('🔍 Tìm thấy ${allActive.length} phòng Đang gom trong phiên hôm nay từ Firestore');
 
-      if (allActive.isEmpty) return [];
+      // Bước 2: Gộp phòng nếu qua 9h30 (gộp tất cả phòng đang gom < 6 người trong phiên)
+      if (isAfter9h30 && currentHub != null && allActive.isNotEmpty) {
+        bool hasMergedAny = false;
+        for (var room in List<RoomModel>.from(allActive)) {
+          // Bỏ qua phòng đã đủ 6 người
+          if (room.soThanhVien >= RoomMergerService.nguongGop) continue;
 
-      // Ưu tiên 1: Lấy phòng đúng Hub đã chọn
-      if (aliases.isNotEmpty) {
-        final hubRooms = allActive.where((r) =>
-            aliases.contains(r.maHubGoc) ||
-            r.danhSachHubGop.any((h) => aliases.contains(h)) ||
-            aliases.any((a) => r.maPhong.contains(a))).toList();
-        if (hubRooms.isNotEmpty) {
-          print('✅ Trả về ${hubRooms.length} phòng của Hub $maHub');
-          return hubRooms;
+          final canMerge = RoomMergerService.canNoRong(room);
+          if (canMerge) {
+            final hubGocRoom = _hubsCache.firstWhere(
+              (h) => h.maHub == room.maHubGoc,
+              orElse: () => currentHub,
+            );
+            print('  ➡️ Đang chạy chayLogicGopHub cho phòng ${room.maPhong} (hub=${hubGocRoom.maHub})');
+            final result = await RoomMergerService.chayLogicGopHub(room, hubGocRoom);
+            print('  ✅ Kết quả: daGopDuocHub=${result.daGopDuocHub} soTV=${result.tongThanhVienSauGop}');
+            if (result.daGopDuocHub) hasMergedAny = true;
+          }
+        }
+
+        // Nếu có phòng được gộp, nạp lại danh sách mới nhất
+        if (hasMergedAny) {
+          final updatedDocs = await _db.collection('rooms').get();
+          allActive.clear();
+          for (var doc in updatedDocs.docs) {
+            final data = doc.data();
+            final rTrangThai = (data['TrangThaiPhong'] ?? data['trangThaiPhong'] ?? '').toString().trim();
+            final rNgayGiao = (data['NgayGiao'] ?? data['ngayGiao'] ?? '').toString().trim();
+            final isDangGom = rTrangThai == 'Đang gom' ||
+                rTrangThai.toLowerCase().contains('ang gom') ||
+                rTrangThai.toLowerCase().contains('dang gom');
+            final isHopLe = rNgayGiao.isEmpty || ngayPhien.contains(rNgayGiao);
+            if (isDangGom && isHopLe) {
+              allActive.add(RoomModel.fromJson({...data, 'MaPhong': doc.id}));
+            }
+          }
         }
       }
 
-      // Ưu tiên 2: Filter theo ngày giao hợp lệ
-      final filtered = allActive.where((r) =>
-          ngayList.contains(r.ngayGiao) || r.ngayGiao.isEmpty).toList();
+      if (allActive.isEmpty) return [];
 
-      print('✅ Trả về ${(filtered.isNotEmpty ? filtered : allActive).length} phòng (fallback)');
-      return filtered.isNotEmpty ? filtered : allActive;
+      // Bước 3: Filter theo Hub hiện tại + Hub lân cận
+      final aliases = maHub != null ? _getHubAliases(maHub) : <String>[];
+      final nearbyHubIds = <String>{...aliases};
+      if (isAfter9h30 && currentHub != null) {
+        final nearby = RoomMergerService.timHubTrongBanKinh(currentHub, 1000.0, allHubs: allHubs);
+        nearbyHubIds.addAll(nearby.map((h) => h.maHub));
+      }
+
+      if (nearbyHubIds.isEmpty) {
+        // Không có Hub filter: trả về tất cả phòng trong phiên
+        print('✅ Trả về ${allActive.length} phòng (không có Hub filter)');
+        return allActive;
+      }
+
+      // Filter theo Hub gốc hoặc Hub lân cận hoặc Hub trong DanhSachHubGop
+      final hubRooms = allActive.where((r) =>
+          nearbyHubIds.contains(r.maHubGoc) ||
+          r.danhSachHubGop.any((h) => nearbyHubIds.contains(h)) ||
+          nearbyHubIds.any((a) => r.maPhong.contains(a))
+      ).toList();
+
+      print('✅ Trả về ${hubRooms.length} phòng của Hub $maHub (bao gồm Hub lân cận) trong phiên hôm nay');
+      return hubRooms;
     } catch (e) {
       print('❌ Lỗi layPhongHoatDong Firestore: $e');
       return [];

@@ -19,7 +19,8 @@ class KitchenDashboardController {
     return 'QA001';
   }
 
-  /// Lấy danh sách các phòng gom có đơn ĐÃ CHỐT THÀNH CÔNG trong ngày HÔM NAY thuộc về Quán này (Loại bỏ đơn quá khứ)
+  /// Lấy danh sách các phòng đang hoạt động (CHƯA GIAO XONG cho khách) trong ngày HÔM NAY thuộc về Quán này
+  /// Phòng "Đã giao" (tài xế giao 100% cho khách rồi) sẽ bị loại ra → chuyển sang tab Lịch Sử
   Future<List<RoomModel>> layDanhSachPhongCuaQuan(String maQuan) async {
     final daQua10h = TimeHelper.daQua10h;
     if (daQua10h) {
@@ -31,15 +32,17 @@ class KitchenDashboardController {
 
     if (!FirebaseCoreService.isInitialized) {
       final list = MockData.mockRooms
-          .where((r) => r.maQuan == maQuan && (r.ngayGiao == todayStr || r.ngayGiao.isEmpty) && (r.trangThaiPhong == 'Thành công' || daQua10h))
+          .where((r) =>
+              r.maQuan == maQuan &&
+              (r.ngayGiao == todayStr || r.ngayGiao.isEmpty) &&
+              (r.trangThaiPhong == 'Thành công' || daQua10h) &&
+              r.trangThaiPhong != 'Đã giao') // Phòng đã giao xong → sang Lịch Sử
           .toList();
       return list;
     }
     try {
       final snapshot = await _db.collection('rooms').get();
-      if (snapshot.docs.isEmpty) {
-        return [];
-      }
+      if (snapshot.docs.isEmpty) return [];
 
       final allRooms = snapshot.docs
           .map((doc) => RoomModel.fromJson({...doc.data(), 'MaPhong': doc.id}))
@@ -49,14 +52,43 @@ class KitchenDashboardController {
           .where((r) {
             final isSameMerchant = r.maQuan == maQuan;
             final isToday = r.ngayGiao == todayStr || r.ngayGiao.isEmpty;
-            final isClosedSuccess = r.trangThaiPhong == 'Thành công' || (daQua10h && r.trangThaiPhong != 'Thất bại');
-            return isSameMerchant && isToday && isClosedSuccess;
+            final isActive = r.trangThaiPhong != 'Đã giao' && r.trangThaiPhong != 'Thất bại';
+            final isClosedSuccess = r.trangThaiPhong == 'Thành công' || (daQua10h && isActive);
+            return isSameMerchant && isToday && isClosedSuccess && isActive;
           })
           .toList();
 
       return roomsForMerchant;
     } catch (e) {
       print('❌ Lỗi layDanhSachPhongCuaQuan Firestore: $e');
+      return [];
+    }
+  }
+
+  /// Lấy danh sách phòng ĐÃ HOÀN THÀNH (tài xế đã giao 100% đơn cho khách) — dùng cho tab Lịch Sử
+  Future<List<RoomModel>> layLichSuPhong(String maQuan) async {
+    final now = TimeHelper.now;
+    final todayStr = '${now.year}-${_pad(now.month)}-${_pad(now.day)}';
+
+    if (!FirebaseCoreService.isInitialized) {
+      return MockData.mockRooms
+          .where((r) =>
+              r.maQuan == maQuan &&
+              (r.ngayGiao == todayStr || r.ngayGiao.isEmpty) &&
+              r.trangThaiPhong == 'Đã giao')
+          .toList();
+    }
+    try {
+      final snapshot = await _db.collection('rooms').get();
+      return snapshot.docs
+          .map((doc) => RoomModel.fromJson({...doc.data(), 'MaPhong': doc.id}))
+          .where((r) =>
+              r.maQuan == maQuan &&
+              (r.ngayGiao == todayStr || r.ngayGiao.isEmpty) &&
+              r.trangThaiPhong == 'Đã giao')
+          .toList();
+    } catch (e) {
+      print('❌ Lỗi layLichSuPhong Firestore: $e');
       return [];
     }
   }

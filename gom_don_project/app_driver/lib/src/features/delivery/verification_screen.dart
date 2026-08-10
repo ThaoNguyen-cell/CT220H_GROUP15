@@ -69,13 +69,13 @@ class _VerificationScreenState extends State<VerificationScreen> {
 
       final rooms = docMap.values
           .map((doc) => RoomModel.fromJson({...doc.data() as Map<String, dynamic>, 'MaPhong': doc.id}))
+          .where((r) => !r.laPhongPhu && (r.maPhongChinh == null || r.maPhongChinh!.trim().isEmpty))
           .toList();
 
-      // Sắp xếp: chưa hoàn thành ("Đang giao") lên trước, đã xong ("Thành công") xuống dưới.
-      // Trong mỗi nhóm: mới nhất (thoiGianTao lớn hơn) lên đầu.
+      // Sắp xếp: Đang giao / Chờ giao lên trước, Đã giao xong mới xuống dưới
       rooms.sort((a, b) {
-        final aDone = a.trangThaiPhong == 'Thành công';
-        final bDone = b.trangThaiPhong == 'Thành công';
+        final aDone = a.trangThaiPhong == 'Đã giao';
+        final bDone = b.trangThaiPhong == 'Đã giao';
         if (aDone != bDone) return aDone ? 1 : -1; // chưa xong lên trước
         // Cùng nhóm → mới nhất lên trên (so sánh ngược)
         return b.thoiGianTao.compareTo(a.thoiGianTao);
@@ -377,8 +377,10 @@ class _VerificationScreenState extends State<VerificationScreen> {
       );
     }
 
-    final pendingRooms = _myAcceptedRooms.where((r) => r.trangThaiPhong != 'Thành công').toList();
-    final doneRooms   = _myAcceptedRooms.where((r) => r.trangThaiPhong == 'Thành công').toList();
+    // "Đang giao" / "Chờ giao" = phòng chưa hoàn tất giao cho 100% khách (trangThaiPhong != 'Đã giao')
+    // "Đã hoàn thành" = phòng tài xế đã xác nhận giao xong 100% tất cả các đơn cho khách (trangThaiPhong == 'Đã giao')
+    final pendingRooms = _myAcceptedRooms.where((r) => r.trangThaiPhong != 'Đã giao').toList();
+    final doneRooms = _myAcceptedRooms.where((r) => r.trangThaiPhong == 'Đã giao').toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
@@ -550,56 +552,66 @@ class _VerificationScreenState extends State<VerificationScreen> {
                             fontWeight: FontWeight.bold)),
                   ]),
                 )
-              else if (isBepDone)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.green.shade50,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: Colors.green.shade300),
-                      ),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(Icons.store, size: 12, color: Colors.green.shade700),
-                        const SizedBox(width: 4),
-                        Text('Đã lấy hàng',
-                            style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.green.shade700,
-                                fontWeight: FontWeight.bold)),
-                      ]),
-                    ),
-                    const SizedBox(height: 4),
-                    const Icon(Icons.arrow_forward_ios, size: 14, color: AppColors.primary),
-                  ],
-                )
               else
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.orange.shade50,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: Colors.orange.shade200),
-                      ),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(Icons.schedule, size: 12, color: Colors.orange.shade700),
-                        const SizedBox(width: 4),
-                        Text('Đang chờ',
+                Builder(builder: (context) {
+                  final bepStatus = room.trangThaiBep;
+                  final isSanSangGiao = bepStatus == 'Sẵn sàng giao' || bepStatus == 'Xong';
+                  final isDangChuanBi = bepStatus == 'Đang chuẩn bị' || bepStatus == 'Đang nấu';
+
+                  Color badgeBg = Colors.orange.shade50;
+                  Color badgeBorder = Colors.orange.shade200;
+                  Color badgeText = Colors.orange.shade700;
+                  IconData badgeIcon = Icons.schedule;
+                  String badgeLabel = 'Đang chờ';
+
+                  if (isBepDone) {
+                    badgeBg = Colors.blue.shade50;
+                    badgeBorder = Colors.blue.shade300;
+                    badgeText = Colors.blue.shade700;
+                    badgeIcon = Icons.local_shipping;
+                    badgeLabel = 'Đã lấy hàng';
+                  } else if (isSanSangGiao) {
+                    badgeBg = Colors.green.shade50;
+                    badgeBorder = Colors.green.shade300;
+                    badgeText = Colors.green.shade700;
+                    badgeIcon = Icons.check_circle_outline;
+                    badgeLabel = 'Quán sẵn sàng';
+                  } else if (isDangChuanBi) {
+                    badgeBg = Colors.orange.shade50;
+                    badgeBorder = Colors.orange.shade300;
+                    badgeText = Colors.deepOrange;
+                    badgeIcon = Icons.soup_kitchen;
+                    badgeLabel = 'Quán đang làm';
+                  }
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: badgeBg,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: badgeBorder),
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(badgeIcon, size: 12, color: badgeText),
+                          const SizedBox(width: 4),
+                          Text(
+                            badgeLabel,
                             style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.orange.shade700,
-                                fontWeight: FontWeight.bold)),
-                      ]),
-                    ),
-                    const SizedBox(height: 4),
-                    const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
-                  ],
-                ),
+                              fontSize: 11,
+                              color: badgeText,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ]),
+                      ),
+                      const SizedBox(height: 4),
+                      const Icon(Icons.arrow_forward_ios, size: 14, color: AppColors.primary),
+                    ],
+                  );
+                }),
             ]),
           ),
         ),
@@ -710,20 +722,34 @@ class _VerificationScreenState extends State<VerificationScreen> {
                 ElevatedButton.icon(
                   onPressed: () async {
                     String pinVal = '';
+                    final pinDung = _pinChuyenMap[_selectedRoom] ?? '1234';
                     final ok = await showDialog<bool>(
                       context: context,
                       builder: (ctx) => AlertDialog(
                         title: const Text('🔑 Bàn giao Chuyến Sỉ tại Quán'),
                         content: Column(
                           mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('Nhập Mã PIN Chuyến do Bếp cung cấp:', style: TextStyle(fontSize: 13)),
+                            const Text('Nhập Mã PIN Chuyến do Bếp/Chủ quán cung cấp:', style: TextStyle(fontSize: 13)),
                             const SizedBox(height: 10),
                             TextField(
                               autofocus: true,
                               keyboardType: TextInputType.number,
                               onChanged: (v) => pinVal = v,
-                              decoration: const InputDecoration(hintText: 'Nhập mã PIN', border: OutlineInputBorder()),
+                              decoration: const InputDecoration(hintText: 'Nhập mã PIN 4 số', border: OutlineInputBorder()),
+                            ),
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: Colors.blue.shade50,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '💡 Demo: Mã PIN Bàn Giao Quán là "$pinDung"',
+                                style: TextStyle(fontSize: 12, color: Colors.blue.shade800, fontWeight: FontWeight.bold),
+                              ),
                             ),
                           ],
                         ),
@@ -737,6 +763,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
                         ],
                       ),
                     );
+
 
                     if (ok == true && pinVal.isNotEmpty) {
                       // Lấy PIN thực của phòng từ map (từ Firestore)

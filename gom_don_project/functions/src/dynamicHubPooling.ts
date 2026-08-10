@@ -10,12 +10,57 @@
  *  Bước 1 → Lọc phòng đạt chuẩn (skip), lấy pendingRooms (thiếu)
  *  Bước 2 → Với mỗi cặp phòng A-B: kiểm tra khoảng cách + sức chứa
  *  Bước 3 → Nếu thỏa mãn: Transaction gộp phòng + dịch chuyển đơn hàng
- *  Bước 4 → Orphan rooms → log cảnh báo, chờ Admin xử lý
+ *  Bước 4 → Orphan rooms → Phân loại: "Chắc chắn ăn" chốt Thành công, "Đảm bảo rẻ" hủy + hoàn tiền
  * ============================================================
  */
 
 import * as admin from "firebase-admin";
 import { haversineDistance } from "./helpers/haversine";
+
+// ─────────────────────────────────────────────────────────────
+// HELPER: Hoàn tiền tạm khóa vào ví khách hàng
+// ─────────────────────────────────────────────────────────────
+async function _hoanTienVi(
+  db: admin.firestore.Firestore,
+  don: Record<string, unknown>
+): Promise<void> {
+  try {
+    const maKhach = ((don["MaKhachHang"] ?? don["maKhachHang"] ?? "") as string);
+    const soTien = (don["SoTienTamKhoa"] ?? don["soTienTamKhoa"] ?? 0) as number;
+    if (!maKhach || soTien <= 0) return;
+
+    const userRef = db.collection("users").doc(maKhach);
+    const userSnap = await userRef.get();
+    if (!userSnap.exists) return;
+
+    const currentBalance = ((userSnap.data()!["SoDuVi"] ?? 0) as number);
+    await userRef.update({
+      SoDuVi: currentBalance + soTien,
+      soDuVi: currentBalance + soTien,
+    });
+
+    const maDon = ((don["MaDonHang"] ?? don["maDonHang"] ?? "") as string);
+    const nowTs = Date.now();
+    const nowDate = new Date(nowTs + 7 * 60 * 60 * 1000);
+    const pad = (n: number) => n.toString().padStart(2, "0");
+    await db.collection("wallet_transactions")
+      .doc(`TX_HOAN_DAMBAORE_${nowTs}`)
+      .set({
+        maGiaoDich: `TX_HOAN_DAMBAORE_${nowTs}`,
+        maKhachHang: maKhach,
+        loaiGiaoDich: "hoan_tien_huy",
+        soTien,
+        noiDung: 'Hoàn tiền đơn "Đảm bảo rẻ" (Phòng không đủ người gộp)',
+        thoiGian: `${pad(nowDate.getHours())}:${pad(nowDate.getMinutes())} - ${pad(nowDate.getDate())}/${pad(nowDate.getMonth() + 1)}/${nowDate.getFullYear()}`,
+        maDonHang: maDon,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
+    console.log(`  💰 Hoàn ${soTien}đ → ví ${maKhach} (đơn ${maDon})`);
+  } catch (err) {
+    console.error("  ⚠️ Lỗi hoàn tiền ví:", err);
+  }
+}
 
 // ─────────────────────────────────────────────────────────────
 // CONSTANTS
@@ -30,6 +75,7 @@ const MERGE_RADIUS_METERS = 1000; // Bán kính quét tối đa (m)
 interface RoomDoc {
   id: string;           // Document ID (= MaPhong)
   MaHubGoc: string;
+  MaQuan: string;       // BUG #1 FIX: Mã quán ăn — chỉ gộp phòng cùng quán
   SoThanhVien: number;
   TrangThaiPhong: string;
   NgayGiao: string;
@@ -116,9 +162,12 @@ async function mergeRooms(
       BanKinhHienTai: MERGE_RADIUS_METERS, // Mở rộng bán kính sang 1000m
     });
 
-    // ── Hủy Phòng B ───────────────────────────────────────
+    // ── Đổi trạng thái Phòng B sang “Thành công” và đánh dấu là phòng PHỤ ──────
     transaction.update(roomBRef, {
-      TrangThaiPhong: "Đã gộp",
+      TrangThaiPhong: "Thành công",
+      trangThaiPhong: "Thành công",
+      MaPhongChinh: roomA.id,
+      maPhongChinh: roomA.id,
     });
 
     // ── Chuyển đơn hàng từ B → A ──────────────────────────
@@ -167,7 +216,8 @@ export async function runDynamicHubPooling(): Promise<void> {
 
     allRooms = snapshot.docs.map((doc) => ({
       id: doc.id,
-      ...(doc.data() as Omit<RoomDoc, "id">),
+      MaQuan: (doc.data()["MaQuan"] ?? doc.data()["maQuan"] ?? "") as string, // BUG #1 FIX
+      ...(doc.data() as Omit<RoomDoc, "id" | "MaQuan">),
     }));
     console.log(`📂 Tổng số phòng "Đang gom" hôm nay: ${allRooms.length}`);
   } catch (err) {
@@ -245,7 +295,15 @@ export async function runDynamicHubPooling(): Promise<void> {
       // Bỏ qua nếu phòng B đã được xử lý
       if (processedRoomIds.has(roomB.id)) continue;
 
-      // ── Điều kiện 2: Sức chứa (Bin Packing) ──────────────
+      // ── Điều kiện 0: Cùng quán ăn (BUG #1 FIX) ───────────────
+      if (roomA.MaQuan !== roomB.MaQuan) {
+        console.log(
+          `  ❌ Phòng ${roomB.id}: Khác quán ăn (${roomA.MaQuan} ≠ ${roomB.MaQuan}) → Không gộp`
+        );
+        continue;
+      }
+
+      // ── Điều kiện 1: Sức chứa (Bin Packing) ───────────────────
       const combinedMembers = roomA.SoThanhVien + roomB.SoThanhVien;
       if (combinedMembers > MAX_ORDERS_PER_ROOM) {
         console.log(
@@ -333,17 +391,97 @@ export async function runDynamicHubPooling(): Promise<void> {
   if (orphanRooms.length > 0) {
     console.log(`\n${"⚠️ ".repeat(20)}`);
     console.log(
-      `[CẢNH BÁO] Có ${orphanRooms.length} phòng không đủ điều kiện gộp:`
+      `[CẢNH BÁO] Có ${orphanRooms.length} phòng không đủ điều kiện gộp. Xử lý đơn theo nghiệp vụ...`
     );
-    for (const room of orphanRooms) {
+
+    for (const orphan of orphanRooms) {
       console.warn(
-        `  [CẢNH BÁO] Phòng ${room.id} (Hub: ${room.MaHubGoc}, ` +
-          `${room.SoThanhVien} thành viên) không đủ điều kiện gộp và ` +
-          `dưới mức Min (${MIN_SUCCESS_ORDERS}). Chờ quyết định xử lý từ Admin.`
+        `  [ORPHAN] Phòng ${orphan.id} (Hub: ${orphan.MaHubGoc}, ` +
+          `${orphan.SoThanhVien} thành viên, Quán: ${orphan.MaQuan})`
       );
+
+      // Lấy tất cả đơn trong orphan room
+      let donSnapshot: admin.firestore.QuerySnapshot;
+      try {
+        donSnapshot = await db.collection("orders")
+          .where("MaPhong", "==", orphan.id)
+          .get();
+      } catch (err) {
+        console.error(`  ❌ Lỗi lấy đơn phòng ${orphan.id}:`, err);
+        continue;
+      }
+
+      const donChoChot = donSnapshot.docs.filter((d) => {
+        const st = (d.data()["TrangThaiDonHang"] ?? d.data()["trangThaiDonHang"] ?? "") as string;
+        return st === "Chờ chốt" || st === "Đang gom";
+      });
+
+      const donChacChanAn = donChoChot.filter((d) => {
+        const lc = (d.data()["LuaChonCaiDat"] ?? d.data()["luaChonCaiDat"] ?? "Chắc chắn ăn") as string;
+        return lc === "Chắc chắn ăn";
+      });
+      const donDamBaoRe = donChoChot.filter((d) => {
+        const lc = (d.data()["LuaChonCaiDat"] ?? d.data()["luaChonCaiDat"] ?? "") as string;
+        return lc === "Đảm bảo rẻ";
+      });
+
+      console.log(
+        `  📊 Đơn Chắc chắn ăn: ${donChacChanAn.length}, Đảm bảo rẻ: ${donDamBaoRe.length}`
+      );
+
+      if (donChacChanAn.length > 0) {
+        // Phòng có người "Chắc chắn ăn" → Chốt thành công dù thiếu người
+        const batchOk = db.batch();
+        batchOk.update(db.collection("rooms").doc(orphan.id), {
+          TrangThaiPhong: "Thành công",
+        });
+        for (const don of donChacChanAn) {
+          batchOk.update(don.ref, {
+            TrangThaiDonHang: "Đang giao",
+            trangThaiDonHang: "Đang giao",
+          });
+        }
+        // Hủy đơn "Đảm bảo rẻ" trong cùng phòng
+        for (const don of donDamBaoRe) {
+          batchOk.update(don.ref, {
+            TrangThaiDonHang: "Đã hủy tự động",
+            trangThaiDonHang: "Đã hủy tự động",
+          });
+        }
+        await batchOk.commit();
+
+        // Hoàn tiền đơn "Đảm bảo rẻ"
+        for (const don of donDamBaoRe) {
+          await _hoanTienVi(db, don.data());
+        }
+        console.log(
+          `  ✅ Phòng ${orphan.id}: Chốt THÀNH CÔNG ` +
+          `(${donChacChanAn.length} giao, ${donDamBaoRe.length} hoàn tiền)`
+        );
+      } else {
+        // Tất cả là "Đảm bảo rẻ" → Hủy phòng + hoàn toàn bộ
+        const batchFail = db.batch();
+        batchFail.update(db.collection("rooms").doc(orphan.id), {
+          TrangThaiPhong: "Thất bại",
+        });
+        for (const don of donDamBaoRe) {
+          batchFail.update(don.ref, {
+            TrangThaiDonHang: "Đã hủy tự động",
+            trangThaiDonHang: "Đã hủy tự động",
+          });
+        }
+        await batchFail.commit();
+
+        for (const don of donDamBaoRe) {
+          await _hoanTienVi(db, don.data());
+        }
+        console.log(
+          `  ❌ Phòng ${orphan.id}: THẤT BẠI ` +
+          `(${donDamBaoRe.length} đơn "Đảm bảo rẻ" đã hoàn tiền)`
+        );
+      }
     }
     console.log("⚠️ ".repeat(20));
-    // TODO: Bổ sung logic hoàn tiền / hủy đơn ở đây sau
   }
 
   // ────────────────────────────────────────────────────────
