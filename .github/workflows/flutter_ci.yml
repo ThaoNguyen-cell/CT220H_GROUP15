@@ -1,0 +1,95 @@
+name: Flutter CI/CD — Build & Publish Release APKs
+
+on:
+  push:
+    branches: [ main, master ]
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build_apks:
+    name: Build & Publish Release APKs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Java JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Setup Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Verify Flutter Installation
+        run: flutter --version
+
+      - name: Get dependencies for Shared package
+        working-directory: gom_don_project/shared
+        run: flutter pub get
+
+      - name: Build APK - App User (Khách Hàng)
+        working-directory: gom_don_project/app_user
+        run: |
+          flutter pub get
+          flutter build apk --release --no-tree-shake-icons
+          cp build/app/outputs/flutter-apk/app-release.apk ../../GomDon_User_Release.apk
+
+      - name: Build APK - App Driver (Tài Xế)
+        working-directory: gom_don_project/app_driver
+        run: |
+          flutter pub get
+          flutter build apk --release --no-tree-shake-icons
+          cp build/app/outputs/flutter-apk/app-release.apk ../../GomDon_Driver_Release.apk
+
+      - name: Build APK - App Merchant (Quán Ăn)
+        working-directory: gom_don_project/app_merchant
+        run: |
+          flutter pub get
+          flutter build apk --release --no-tree-shake-icons
+          cp build/app/outputs/flutter-apk/app-release.apk ../../GomDon_Merchant_Release.apk
+
+      - name: Build APK - App Admin (Quản Trị)
+        working-directory: gom_don_project/app_admin
+        run: |
+          flutter pub get
+          flutter build apk --release --no-tree-shake-icons
+          cp build/app/outputs/flutter-apk/app-release.apk ../../GomDon_Admin_Release.apk
+
+      - name: Upload Artifacts (Lưu trữ APKs)
+        uses: actions/upload-artifact@v4
+        with:
+          name: GomDon_APKs
+          path: |
+            GomDon_User_Release.apk
+            GomDon_Driver_Release.apk
+            GomDon_Merchant_Release.apk
+            GomDon_Admin_Release.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        with:
+          name: Release ${{ github.ref_name }}
+          body: |
+            🎉 **Hệ Thống GomĐơn — Phiên Bản Release APKs**
+            
+            Bao gồm các file APK đã được đóng gói tự động qua CI/CD GitHub Actions:
+            - 📱 **GomDon_User_Release.apk**: App Người Dùng / Khách Hàng đặt đơn
+            - 🚗 **GomDon_Driver_Release.apk**: App Tài Xế nhận chuyến & giao hàng
+            - 🍳 **GomDon_Merchant_Release.apk**: App Chủ Quán quản lý bếp sỉ
+            - ⚙️ **GomDon_Admin_Release.apk**: App Quản Trị Viên hệ thống
+          files: |
+            GomDon_User_Release.apk
+            GomDon_Driver_Release.apk
+            GomDon_Merchant_Release.apk
+            GomDon_Admin_Release.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,29 @@
+Test case
+0123456787
+123456
+
+Gom đơn ở 1 phòng với số lương 6 user, "chắc chắn ăn" => gom đơn thành công, phí ship sẽ được giảm, tiền được hoàn về ví
+	10h hôm trước- 9h30 hôm nay
+	6 user đặt món
+	Com tam ba cuong
+	hub kcn hưng phú 2
+ luồng xứ lí: tới 10h thì phòng này đủ số lượng 6 user,lúc này chủ quán nhận đơn gom của phòng này đã chốt, và lúc này đơn này cũng hiện lên trang của tài xế, tài xế nhận, sau khi chủ quán sẵn sàng giao thì tài xế nhận đơn và xác thực đã nhận đơn thành công tại quán và giao từng đơn chi tiết cho từng khách đã đặt trong phòng này, khi giao cho mỗi khách thì xác nhận đơn giao thành công bằng mã 4 số.
+
+2. Gom đơn  ở 1 phòng với số lượng là 1-5  user nhưng chọn "chắc chắn ăn" => gom đơn vẫn thành công, phí chia đèu ra ( 30k chia đều ra) , thông báo tiền bị trừ thực tế trong ví => pass
+
+3. Chức năng đăng kí tài khoản của driver và merchant, đợi cho admin đồng ý -> tạo tài khoản thành công=> pass
+
+4. Tất cả đơn trong cùng 1 phòng sẽ do 1 tài xế phụ trách => pass
+
+5. Khi đến 9h30, 2 phòng có cùng mã quán ăn và nằm trong 2 hub đang giao nhau sẽ được gộp phòng nếu số người đặt đang ở mỗi phòng <=5.=> pass
+flowchart TD
+    A[Phát hiện 2 phòng cần gộp] --> B{So sánh Số người / Số món}
+    B -- Phòng nào đông hơn --> C[Chọn phòng đó làm PHÒNG CHÍNH]
+    B -- Số lượng bằng nhau --> D{So sánh Thời gian tạo}
+    D -- Phòng nào tạo trước --> E[Chọn phòng tạo trước làm PHÒNG CHÍNH]
+    D -- Cùng giờ tạo --> C
+6. Gom đơn  ở 1 phòng với số lượng là 5 user nhưng chọn 2 user chọn"chắc chắn ăn", 3 user chọn "đảm bảo rẻ"  => sẽ có 2 người gom đơn thành công, 3 người còn lại hủy tự động, phí chia đèu ra ( 30k chia đều ra) , thông báo tiền bị trừ thực tế 
+
+7.Tự động hủy lúc 10h nếu chọn chắc chắn rẻ và không đủ 6 đơn => pass
+
+8. Khi 2 phòng ở 2 hub có bán kính 1000m giao nhau, cùng mã quán, và tổng số lượng <= 5, gộp 2 phòng đó lại, trên trang nhận chuyến của tài xế sẽ xuất hiện 1 phòng đã được gộp thành công, và cùng lúc đó quán ăn cũng nhận được hàng, đợi khi quán ăn chuyển trạng thái "sẵn sàng giao" thì tài xế lấy hàng, nhập mã pin do hệ thống cung cấp để xác nhận đơn thành công từ quán, và giao cho từng khách, nhập mã pin để xác nhận giao thành công cho từng khách, sau khi nhận thành công, ví khách hàng sẽ hiện số tiền thực thanh toán, phí ship, và số tiền hoàn, trạng thái đơn của khách hàng thành công, sau khi giao tất cả đơn của trong phòng đó thhàn công, đơn chuyển màu xám và trạng thái "đã giao" , quán ăn cũng cập nhật đơn vào lịch sử => pass
