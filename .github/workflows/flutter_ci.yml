@@ -11,6 +11,8 @@ jobs:
   build_apks:
     name: Build & Publish Release APKs
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout Code
