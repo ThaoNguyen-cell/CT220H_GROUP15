@@ -3,31 +3,69 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared/models/order_model.dart';
 import 'package:shared/models/room_model.dart';
 import 'package:shared/models/wallet_transaction_model.dart';
+import 'package:shared/services/firebase_core.dart';
 import 'package:shared/test/mock_data.dart';
 import '../auth/login_controller.dart';
 import 'package:shared/services/time_helper.dart';
 import '../../core/utils/room_merger_service.dart';
 import '../home/home_controller.dart';
 
-/// Kết quả sau khi đặt hàng
+/// Dự toán phí ship & khoản tiết kiệm theo bậc thành viên phòng gom (CR-HT02)
+class ShippingEstimate {
+  static const int nguongFreeship = 6;
+
+  final int phiShipGoc;
+  final int soThanhVienHienTai;
+  final int soThanhVienSauKhiThamGia;
+  final int phiShipDuKien;
+  final int tienTietKiemDuKien;
+  final int conThieuDeFreeship;
+
+  const ShippingEstimate({
+    required this.phiShipGoc,
+    required this.soThanhVienHienTai,
+    required this.soThanhVienSauKhiThamGia,
+    required this.phiShipDuKien,
+    required this.tienTietKiemDuKien,
+    required this.conThieuDeFreeship,
+  });
+
+  bool get daDatFreeship => phiShipDuKien == 0;
+  double get tyLeLapDay => (soThanhVienSauKhiThamGia / nguongFreeship).clamp(0.0, 1.0);
+}
+
+/// Kết quả sau khi đặt hàng (mở rộng thông tin phí ship thực tế - CR-HT02)
 class PlaceOrderResult {
   final bool success;
   final String message;
   final String? maDonHang;
   final String? maXacThuc; // Mã PIN 4 số
+  final String? maPhong;
+  final String? ngayGiao;
+  final int? soTienTamKhoa;
+  final int? phiShipThucTe;
+  final int? soThanhVienPhong;
+  final int? tienTietKiemDuKien;
 
   PlaceOrderResult({
     required this.success,
     required this.message,
     this.maDonHang,
     this.maXacThuc,
+    this.maPhong,
+    this.ngayGiao,
+    this.soTienTamKhoa,
+    this.phiShipThucTe,
+    this.soThanhVienPhong,
+    this.tienTietKiemDuKien,
   });
 }
 
-/// Controller: Xử lý thanh toán & tạm khóa tiền (Cực kỳ bền bỉ & Tự động tạo data Firestore nếu thiếu)
+/// Controller: Xử lý thanh toán & tạm khóa tiền
 class PaymentController {
   static final _random = Random();
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  static const int maxFirestoreBatchOps = 450;
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
 
   /// Tính phí ship thực tế của mỗi đơn hàng dựa trên số lượng thành viên trong phòng gom:
   /// - Nếu >= 6 người (6-10 người) ➔ FREESHIP (Phí ship thực tế = 0đ)
@@ -41,6 +79,63 @@ class PaymentController {
       return phiShipGoc; // 1 người trả đủ phí ship gốc
     }
     return (phiShipGoc / soThanhVien).round();
+  }
+
+  /// Dự toán chi phí ship & khoản tiết kiệm cho khách trước khi xác nhận đặt đơn (CR-HT02)
+  static ShippingEstimate uocTinhPhiShipGom({
+    required int phiShipGoc,
+    required int soThanhVienHienTai,
+  }) {
+    final safeCurrent = soThanhVienHienTai < 0 ? 0 : soThanhVienHienTai;
+    final afterJoin = safeCurrent + 1;
+    final phiShipDuKien = tinhPhiShipThucTe(phiShipGoc, afterJoin);
+    final tietKiem = (phiShipGoc - phiShipDuKien).clamp(0, phiShipGoc);
+    final conThieu = (ShippingEstimate.nguongFreeship - afterJoin)
+        .clamp(0, ShippingEstimate.nguongFreeship);
+    return ShippingEstimate(
+      phiShipGoc: phiShipGoc,
+      soThanhVienHienTai: safeCurrent,
+      soThanhVienSauKhiThamGia: afterJoin,
+      phiShipDuKien: phiShipDuKien,
+      tienTietKiemDuKien: tietKiem,
+      conThieuDeFreeship: conThieu,
+    );
+  }
+
+  /// Chia danh sách bản ghi cập nhật thành nhiều lô ≤ 450 phần tử (CR-HC03)
+  static List<List<T>> chiaLoCapNhat<T>(List<T> items, {int batchSize = maxFirestoreBatchOps}) {
+    if (items.isEmpty) return [];
+    final chunks = <List<T>>[];
+    for (int i = 0; i < items.length; i += batchSize) {
+      final end = (i + batchSize < items.length) ? i + batchSize : items.length;
+      chunks.add(items.sublist(i, end));
+    }
+    return chunks;
+  }
+
+  /// Lấy số thành viên hiện tại của phòng gom để dự toán phí ship (CR-HT02)
+  Future<int> laySoThanhVienPhong(String maPhong) async {
+    if (!FirebaseCoreService.isInitialized) {
+      final matched = MockData.mockRooms.where((r) => r.maPhong == maPhong);
+      if (matched.isNotEmpty) return matched.first.soThanhVien;
+      return MockData.getOrdersByRoom(maPhong)
+          .where((o) => o.trangThaiDonHang == 'Chờ chốt')
+          .length;
+    }
+    try {
+      final doc = await _db
+          .collection('rooms')
+          .doc(maPhong)
+          .get()
+          .timeout(const Duration(seconds: 4));
+      if (doc.exists && doc.data() != null) {
+        final data = doc.data()!;
+        return (data['SoThanhVien'] ?? data['soThanhVien'] ?? 0) as int;
+      }
+    } catch (e) {
+      print('⚠️ Lỗi laySoThanhVienPhong: $e');
+    }
+    return 0;
   }
 
   /// Tạo mã PIN 4 số ngẫu nhiên
@@ -61,14 +156,22 @@ class PaymentController {
     String maHub = 'HUB_CR01',
     String diaChiChiTiet = 'Số 154 Đường 3/2, Ninh Kiều, Cần Thơ',
   }) async {
-    // 1. Tự động lấy user hoặc dùng user mẫu nếu chưa đăng nhập
+    // 1. Lấy user an toàn (tránh crash StateError khi mockUsers rỗng - CR-HC01)
     var user = LoginController.currentUser;
-    user ??= MockData.mockUsers.first; // Khách mẫu Nguyễn Văn An
-    LoginController.currentUser = user;
+    if (user == null && MockData.mockUsers.isNotEmpty) {
+      user = MockData.mockUsers.first;
+      LoginController.currentUser = user;
+    }
+    if (user == null) {
+      return PlaceOrderResult(
+        success: false,
+        message: 'Vui lòng đăng nhập tài khoản trước khi đặt hàng!',
+      );
+    }
 
     final soTienTamKhoa = tongTienMon + phiShipGoc;
 
-    // 2. Kiểm tra trạng thái ví & số dư thực tế (Không tự động nạp bù thêm)
+    // 2. Kiểm tra trạng thái ví & số dư thực tế
     if (user.trangThaiVi == 'disconnected') {
       return PlaceOrderResult(
         success: false,
@@ -86,12 +189,9 @@ class PaymentController {
     final maPin = _taoMaPin();
     final maDon = _taoMaDon();
 
-    final currentOperationalTime = TimeHelper.now;
-    // Nếu thời gian vận hành >= 10h00, tự động gán thời gian đặt đơn hợp lý lúc 09:45 trước giờ chốt đơn của GomĐơn
-    final orderTime = currentOperationalTime.hour >= 10
-        ? DateTime(currentOperationalTime.year, currentOperationalTime.month, currentOperationalTime.day, 9, 45)
-        : currentOperationalTime;
-
+    // CR-HC03: Ghi nhận chính xác thời gian đặt thực tế (không giả mạo thành 09:45 sau 10h)
+    final orderTime = TimeHelper.now;
+    final ngayGiao = TimeHelper.tinhNgayGiao();
     final thoiGianDatStr = orderTime.toIso8601String();
 
     final order = OrderModel(
@@ -104,16 +204,75 @@ class PaymentController {
       maQuan: maQuan,
       tenQuan: tenQuan,
       thoiGianDat: thoiGianDatStr,
-      ngayGiao: TimeHelper.tinhNgayGiao(),
+      ngayGiao: ngayGiao,
       luaChonCaiDat: luaChon,
       phiShipGoc: phiShipGoc,
-      phiShipThucTe: phiShipGoc, // Mặc định khi 1 người là full phiShipGoc
+      phiShipThucTe: phiShipGoc,
       tongTienMon: tongTienMon,
       soTienTamKhoa: soTienTamKhoa,
       maXacThuc: maPin,
       trangThaiDonHang: 'Chờ chốt',
       danhSachMonAn: danhSachMonAn,
     );
+
+    final hh = orderTime.hour.toString().padLeft(2, '0');
+    final mm = orderTime.minute.toString().padLeft(2, '0');
+    final dd = orderTime.day.toString().padLeft(2, '0');
+    final mo = orderTime.month.toString().padLeft(2, '0');
+    final yyyy = orderTime.year;
+    final nowStr = '$hh:$mm - $dd/$mo/$yyyy';
+
+    // Chế độ Offline / Mock Mode hoàn chỉnh (phục vụ kiểm thử & mất mạng - CR-HC01/CR-HC03)
+    if (!FirebaseCoreService.isInitialized) {
+      final existingRoomIdx = MockData.mockRooms.indexWhere((r) => r.maPhong == maPhong);
+      final updatedMemberCount = existingRoomIdx >= 0
+          ? MockData.mockRooms[existingRoomIdx].soThanhVien + 1
+          : 1;
+      final phiShipCapNhat = tinhPhiShipThucTe(phiShipGoc, updatedMemberCount);
+
+      MockData.addOrder(order.copyWith(phiShipThucTe: phiShipCapNhat));
+      // Cập nhật lại phiShipThucTe cho tất cả đơn cùng phòng trong MockData
+      for (int i = 0; i < MockData.mockOrders.length; i++) {
+        if (MockData.mockOrders[i].maPhong == maPhong &&
+            MockData.mockOrders[i].trangThaiDonHang == 'Chờ chốt') {
+          MockData.mockOrders[i] =
+              MockData.mockOrders[i].copyWith(phiShipThucTe: phiShipCapNhat);
+        }
+      }
+
+      final remLocal = (user.soDuVi - soTienTamKhoa).clamp(0.0, double.infinity);
+      final updatedUser = user.copyWith(soDuVi: remLocal);
+      LoginController.currentUser = updatedUser;
+      final idx = MockData.mockUsers.indexWhere((u) => u.maKhachHang == user!.maKhachHang);
+      if (idx >= 0) MockData.mockUsers[idx] = updatedUser;
+
+      MockData.mockWalletTransactions.insert(
+        0,
+        WalletTransactionModel(
+          maGiaoDich: 'TX_LOCK_${DateTime.now().millisecondsSinceEpoch}',
+          maKhachHang: user.maKhachHang,
+          loaiGiaoDich: 'tam_khoa',
+          soTien: soTienTamKhoa.toDouble(),
+          noiDung: 'Tạm khóa tiền đặt hàng $tenQuan',
+          thoiGian: nowStr,
+          maDonHang: maDon,
+        ),
+      );
+
+      final tietKiem = (phiShipGoc - phiShipCapNhat).clamp(0, phiShipGoc);
+      return PlaceOrderResult(
+        success: true,
+        message: 'Đặt hàng thành công! Đã tạm khóa ${TimeHelper.formatVND(soTienTamKhoa)}.',
+        maDonHang: maDon,
+        maXacThuc: maPin,
+        maPhong: maPhong,
+        ngayGiao: ngayGiao,
+        soTienTamKhoa: soTienTamKhoa,
+        phiShipThucTe: phiShipCapNhat,
+        soThanhVienPhong: updatedMemberCount,
+        tienTietKiemDuKien: tietKiem,
+      );
+    }
 
     int updatedMemberCount = 1;
 
@@ -124,11 +283,11 @@ class PaymentController {
       final roomRef = _db.collection('rooms').doc(maPhong);
 
       await _db.runTransaction((transaction) async {
-        // 1. Đọc tất cả dữ liệu cần thiết trước (Đảm bảo quy tắc Firestore Transaction)
+        // 1. Đọc tất cả dữ liệu cần thiết trước
         final userSnapshot = await transaction.get(userRef);
         final roomSnapshot = await transaction.get(roomRef);
 
-        // 2. Trừ tiền ví trên Firestore (Tự khởi tạo user doc nếu chưa có)
+        // 2. Trừ tiền ví trên Firestore
         if (!userSnapshot.exists) {
           transaction.set(userRef, {
             'MaKhachHang': user!.maKhachHang,
@@ -147,7 +306,7 @@ class PaymentController {
           transaction.update(userRef, {'SoDuVi': rem});
         }
 
-        // 3. Cập nhật phòng gom (Tự khởi tạo phòng nếu chưa có)
+        // 3. Cập nhật phòng gom
         final itemsCount = danhSachMonAn.fold<int>(0, (s, i) => s + i.soLuong);
         if (roomSnapshot.exists) {
           final roomData = roomSnapshot.data()!;
@@ -183,14 +342,14 @@ class PaymentController {
             'tongSoMon': itemsCount,
             'TrangThaiPhong': 'Đang gom',
             'trangThaiPhong': 'Đang gom',
-            'ThoiGianTao': DateTime.now().toIso8601String(),
-            'thoiGianTao': DateTime.now().toIso8601String(),
-            'NgayGiao': TimeHelper.tinhNgayGiao(),
-            'ngayGiao': TimeHelper.tinhNgayGiao(),
+            'ThoiGianTao': orderTime.toIso8601String(),
+            'thoiGianTao': orderTime.toIso8601String(),
+            'NgayGiao': ngayGiao,
+            'ngayGiao': ngayGiao,
           });
         }
 
-        // 4. Tính phí ship thực tế theo số lượng thành viên thực tế (6+ người = Freeship = 0đ)
+        // 4. Tính phí ship thực tế theo số lượng thành viên thực tế
         final phiShipThucTe = tinhPhiShipThucTe(phiShipGoc, updatedMemberCount);
         final initialOrderMap = order.copyWith(phiShipThucTe: phiShipThucTe).toJson();
         initialOrderMap['PhiShipThucTe'] = phiShipThucTe;
@@ -199,7 +358,7 @@ class PaymentController {
         transaction.set(orderRef, initialOrderMap);
       });
 
-      // Cập nhật lại phiShipThucTe cho toàn bộ đơn thuộc phòng này
+      // Cập nhật lại phiShipThucTe cho toàn bộ đơn thuộc phòng này (chia lô ≤ 450 ops - CR-HC03)
       final phiShipCapNhat = tinhPhiShipThucTe(phiShipGoc, updatedMemberCount);
       final snap1 = await _db.collection('orders').where('MaPhong', isEqualTo: maPhong).get();
       final snap2 = await _db.collection('orders').where('maPhong', isEqualTo: maPhong).get();
@@ -212,23 +371,20 @@ class PaymentController {
       }
 
       if (docMap.isNotEmpty) {
-        final batch = _db.batch();
-        for (var doc in docMap.values) {
-          batch.update(doc.reference, {
-            'PhiShipThucTe': phiShipCapNhat,
-            'phiShipThucTe': phiShipCapNhat,
-          });
+        final chunks = chiaLoCapNhat(docMap.values.toList());
+        for (final chunk in chunks) {
+          final batch = _db.batch();
+          for (var doc in chunk) {
+            batch.update(doc.reference, {
+              'PhiShipThucTe': phiShipCapNhat,
+              'phiShipThucTe': phiShipCapNhat,
+            });
+          }
+          await batch.commit();
         }
-        await batch.commit();
       }
 
       // Ghi nhật ký giao dịch ví tạm khóa (wallet_transactions)
-      final hh = orderTime.hour.toString().padLeft(2, '0');
-      final mm = orderTime.minute.toString().padLeft(2, '0');
-      final dd = orderTime.day.toString().padLeft(2, '0');
-      final mo = orderTime.month.toString().padLeft(2, '0');
-      final yyyy = orderTime.year;
-      final nowStr = '$hh:$mm - $dd/$mo/$yyyy';
       final lockTxRef = _db.collection('wallet_transactions').doc('TX_LOCK_${DateTime.now().millisecondsSinceEpoch}');
       await lockTxRef.set({
         'maGiaoDich': lockTxRef.id,
@@ -254,7 +410,7 @@ class PaymentController {
         ),
       );
 
-      // Đồng bộ vào MockData cho cả offline lẫn dev test
+      // Đồng bộ vào MockData
       MockData.addOrder(order.copyWith(phiShipThucTe: phiShipCapNhat));
 
       // Cập nhật số dư ví local & MockData
@@ -267,8 +423,8 @@ class PaymentController {
         MockData.mockUsers[idx] = updatedUser;
       }
 
-      // Tự động kích hoạt gộp Hub nếu đặt đơn sau 9h30 và phòng < 6 người
-      if (TimeHelper.daQua9h30) {
+      // Tự động kích hoạt gộp Hub nếu đặt đơn sau 9h30 (và trước 10h) và phòng < 6 người
+      if (TimeHelper.daQua9h30 && TimeHelper.truocGioChot) {
         try {
           final hubModel = await HomeController().layHubHienTai();
           if (hubModel != null) {
@@ -285,11 +441,18 @@ class PaymentController {
         }
       }
 
+      final tietKiem = (phiShipGoc - phiShipCapNhat).clamp(0, phiShipGoc);
       return PlaceOrderResult(
         success: true,
         message: 'Đặt hàng thành công! Đã tạm khóa ${TimeHelper.formatVND(soTienTamKhoa)}.',
         maDonHang: maDon,
         maXacThuc: maPin,
+        maPhong: maPhong,
+        ngayGiao: ngayGiao,
+        soTienTamKhoa: soTienTamKhoa,
+        phiShipThucTe: phiShipCapNhat,
+        soThanhVienPhong: updatedMemberCount,
+        tienTietKiemDuKien: tietKiem,
       );
     } catch (e) {
       print('❌ Lỗi Transaction thucHienDatHang Firestore: $e');

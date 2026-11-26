@@ -173,7 +173,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         _menuItem(Icons.policy_outlined, 'Chính sách & Điều khoản', () {}),
                         const Divider(height: 8),
                         _menuItem(Icons.info_outline, 'Phiên bản ứng dụng',
-                            () {}, trailing: const Text('1.0.0', style: TextStyle(color: AppColors.textHint))),
+                            () {}, trailing: const Text('1.1.0', style: TextStyle(color: AppColors.textHint))),
                       ]),
                       const SizedBox(height: 24),
 

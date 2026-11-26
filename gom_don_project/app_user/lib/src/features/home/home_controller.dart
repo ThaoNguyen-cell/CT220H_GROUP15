@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared/models/hub_model.dart';
+import 'package:shared/models/merchant_model.dart';
 import 'package:shared/models/room_model.dart';
 import 'package:shared/models/order_model.dart';
 import 'package:shared/services/firebase_core.dart';
@@ -12,8 +13,27 @@ import '../../core/utils/room_merger_service.dart';
 /// Controller cho HomeScreen — quản lý hub hiện tại, phòng gom đơn và logic đổi hub
 class HomeController {
   static const String _hubKey = 'selected_hub_id';
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
   static List<HubModel> _hubsCache = [];
+
+  /// Lấy thông tin quán ăn theo mã từ Firestore (fallback MockData - CR-HC02)
+  Future<MerchantModel?> layQuanTheoId(String maQuan) async {
+    if (FirebaseCoreService.isInitialized) {
+      try {
+        final doc = await _db
+            .collection('merchants')
+            .doc(maQuan)
+            .get()
+            .timeout(const Duration(seconds: 4));
+        if (doc.exists && doc.data() != null) {
+          return MerchantModel.fromJson({...doc.data()!, 'MaQuan': doc.id});
+        }
+      } catch (e) {
+        print('⚠️ Lỗi layQuanTheoId Firestore: $e');
+      }
+    }
+    return MockData.getMerchantById(maQuan);
+  }
 
   // ─────────────────────────────────────────────────────────────
   // HUB HIỆN TẠI
@@ -77,12 +97,23 @@ class HomeController {
   // PHÒNG GOM ĐƠN
   // ─────────────────────────────────────────────────────────────
 
-  List<String> _getHubAliases(String hubId) {
-    if (hubId == 'HUB001' || hubId == 'HUB_CR01') return ['HUB001', 'HUB_CR01'];
-    if (hubId == 'HUB002' || hubId == 'HUB_CR02') return ['HUB002', 'HUB_CR02'];
-    if (hubId == 'HUB003' || hubId == 'HUB_CR03') return ['HUB003', 'HUB_CR03'];
+  /// Ánh xạ đầy đủ các cặp Hub legacy & Hub chuẩn hóa (9 Hub - CR-HC03)
+  static List<String> getHubAliases(String hubId) {
+    const aliasGroups = <List<String>>[
+      ['HUB001', 'HUB_CR01'],
+      ['HUB002', 'HUB_CR02'],
+      ['HUB003', 'HUB_CR03'],
+      ['HUB004', 'HUB_CR04'],
+      ['HUB005', 'HUB_CR05'],
+      ['HUB006', 'HUB_CR_SUB1'],
+    ];
+    for (final group in aliasGroups) {
+      if (group.contains(hubId)) return group;
+    }
     return [hubId];
   }
+
+  List<String> _getHubAliases(String hubId) => getHubAliases(hubId);
 
   /// Lấy danh sách các ngày cần quét khi tìm phòng gom đơn.
   /// Phiên hôm nay = từ 10h hôm qua đến 10h hôm nay.
@@ -135,28 +166,34 @@ class HomeController {
       if (_hubsCache.isEmpty) await _napCacheHubs();
       final allHubs = _hubsCache;
 
-      // Bước 1: Lấy tất cả phòng đang gom của phiên hôm nay từ Firestore
-      final allDocs = await _db.collection('rooms').get();
-      print('📂 Tổng doc trong collection rooms: ${allDocs.docs.length}');
+      // Bước 1: Chỉ truy vấn các phòng có TrangThaiPhong == 'Đang gom' (CR-HC03: tránh full-collection scan)
+      final activeDocs1 = await _db
+          .collection('rooms')
+          .where('TrangThaiPhong', isEqualTo: 'Đang gom')
+          .get();
+      final activeDocs2 = await _db
+          .collection('rooms')
+          .where('trangThaiPhong', isEqualTo: 'Đang gom')
+          .get();
+      final Map<String, QueryDocumentSnapshot<Map<String, dynamic>>> uniqueDocs = {};
+      for (final doc in activeDocs1.docs) {
+        uniqueDocs[doc.id] = doc;
+      }
+      for (final doc in activeDocs2.docs) {
+        uniqueDocs[doc.id] = doc;
+      }
+      print('📂 Phòng đang gom tải từ Firestore (indexed): ${uniqueDocs.length}');
 
       final List<RoomModel> allActive = [];
-      for (var doc in allDocs.docs) {
+      for (var doc in uniqueDocs.values) {
         try {
           final data = doc.data();
-          final rTrangThai = (data['TrangThaiPhong'] ?? data['trangThaiPhong'] ?? '').toString().trim();
           final rNgayGiao = (data['NgayGiao'] ?? data['ngayGiao'] ?? '').toString().trim();
 
-          // Kiểm tra trạng thái đang gom
-          final isDangGom = rTrangThai == 'Đang gom' ||
-              rTrangThai.toLowerCase().contains('ang gom') ||
-              rTrangThai.toLowerCase().contains('dang gom');
-
-          // Kiểm tra ngày thuộc phiên hôm nay
+          // Kiểm tra ngày thuộc phiên hiện tại
           final isHopLe = rNgayGiao.isEmpty || ngayPhien.contains(rNgayGiao);
 
-          print('  📄 ${doc.id}: TrangThaiPhong="$rTrangThai" NgayGiao="$rNgayGiao" isDangGom=$isDangGom isHopLe=$isHopLe');
-
-          if (isDangGom && isHopLe) {
+          if (isHopLe) {
             allActive.add(RoomModel.fromJson({...data, 'MaPhong': doc.id}));
           }
         } catch (parseErr) {
@@ -186,19 +223,18 @@ class HomeController {
           }
         }
 
-        // Nếu có phòng được gộp, nạp lại danh sách mới nhất
+        // Nếu có phòng được gộp, nạp lại danh sách mới nhất (indexed)
         if (hasMergedAny) {
-          final updatedDocs = await _db.collection('rooms').get();
+          final updatedDocs = await _db
+              .collection('rooms')
+              .where('TrangThaiPhong', isEqualTo: 'Đang gom')
+              .get();
           allActive.clear();
           for (var doc in updatedDocs.docs) {
             final data = doc.data();
-            final rTrangThai = (data['TrangThaiPhong'] ?? data['trangThaiPhong'] ?? '').toString().trim();
             final rNgayGiao = (data['NgayGiao'] ?? data['ngayGiao'] ?? '').toString().trim();
-            final isDangGom = rTrangThai == 'Đang gom' ||
-                rTrangThai.toLowerCase().contains('ang gom') ||
-                rTrangThai.toLowerCase().contains('dang gom');
             final isHopLe = rNgayGiao.isEmpty || ngayPhien.contains(rNgayGiao);
-            if (isDangGom && isHopLe) {
+            if (isHopLe) {
               allActive.add(RoomModel.fromJson({...data, 'MaPhong': doc.id}));
             }
           }

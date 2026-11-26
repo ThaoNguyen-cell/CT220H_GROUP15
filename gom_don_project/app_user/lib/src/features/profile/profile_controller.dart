@@ -8,7 +8,7 @@ import '../auth/login_controller.dart';
 /// Controller: Quản lý thông tin hồ sơ người dùng
 class ProfileController {
   static const String _hubKey = 'selected_hub_id';
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
 
   /// Lấy user đang đăng nhập
   UserModel? get currentUser => LoginController.currentUser;

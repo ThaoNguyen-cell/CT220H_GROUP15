@@ -22,15 +22,21 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
   String _selectedFilter = 'Tất cả';
   late TabController _tabCtrl;
   final Set<String> _expandedIds = {};
+  final Set<String> _cancellingIds = {};
 
-  static const _filters = ['Tất cả', 'Chờ chốt', 'Đang giao', 'Thành công', 'Đã hủy tự động'];
+  static const _filters = ['Tất cả', 'Chờ chốt', 'Đang giao', 'Thành công', 'Đã hủy'];
 
   @override
   void initState() {
     super.initState();
     _tabCtrl = TabController(length: _filters.length, vsync: this);
     _tabCtrl.addListener(_onTabChanged);
+    TimeHelper.timeNotifier.addListener(_onTimeChanged);
     _loadOrders();
+  }
+
+  void _onTimeChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onTabChanged() {
@@ -44,11 +50,69 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
   Future<void> _loadOrders() async {
     setState(() => _isLoading = true);
     final orders = await _controller.layLichSuDonHang();
+    if (!mounted) return;
     setState(() {
       _allOrders = orders;
-      _filtered = orders;
+      // CR-HC02: Giữ nguyên tiêu chí lọc của tab đang chọn sau khi làm mới
+      _filtered = _controller.locTheoTrangThai(orders, _selectedFilter);
       _isLoading = false;
     });
+  }
+
+  Future<void> _handleHuyDon(OrderModel order) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Row(
+          children: [
+            Icon(Icons.cancel_outlined, color: AppColors.error, size: 26),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text('Xác nhận hủy đơn?',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            ),
+          ],
+        ),
+        content: Text(
+          'Bạn muốn hủy đơn "${order.tenQuan}" (${order.maDonHang})?\n\n'
+          '💰 Hệ thống sẽ hoàn lại ngay 100% tiền tạm khóa (${TimeHelper.formatVND(order.soTienTamKhoa)}) về ví của bạn.',
+          style: const TextStyle(fontSize: 13, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Giữ lại đơn'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Hủy đơn & Hoàn tiền'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true || !mounted) return;
+
+    setState(() => _cancellingIds.add(order.maDonHang));
+    final result = await _controller.huyDonTruocGioChot(order);
+    if (!mounted) return;
+    setState(() => _cancellingIds.remove(order.maDonHang));
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        backgroundColor: result.success ? AppColors.success : AppColors.error,
+      ),
+    );
+
+    if (result.success) {
+      await _loadOrders();
+    }
   }
 
   @override
@@ -237,7 +301,8 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
                 _infoRow('Thanh toán thực tế:', TimeHelper.formatVND(order.tongTienMon + order.phiShipThucTe), color: AppColors.primary),
                 if (order.phiShipGoc > order.phiShipThucTe)
                   _infoRow('🎁 Tiền ship tiết kiệm (Hoàn vào ví):', '+${TimeHelper.formatVND(order.phiShipGoc - order.phiShipThucTe)}', color: AppColors.success),
-              ] else if (order.trangThaiDonHang == 'Đã hủy tự động') ...[
+              ] else if (order.trangThaiDonHang == 'Đã hủy tự động' ||
+                  order.trangThaiDonHang == 'Đã hủy bởi khách') ...[
                 _infoRow('💸 Hoàn tiền 100% (Vào ví):', '+${TimeHelper.formatVND(order.soTienTamKhoa)}', color: AppColors.success),
               ] else ...[
                 _infoRow('Đã tạm khóa:', TimeHelper.formatVND(order.soTienTamKhoa), color: AppColors.warning),
@@ -246,6 +311,59 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
               // Lựa chọn cài đặt
               const SizedBox(height: 6),
               _infoRow('Chế độ đặt:', order.luaChonCaiDat),
+
+              // Nút Hủy đơn chủ động trước 10:00 AM (CR-HT03)
+              if (order.trangThaiDonHang == 'Chờ chốt') ...[
+                const SizedBox(height: 12),
+                if (OrderHistoryController.coTheHuyDon(order))
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _cancellingIds.contains(order.maDonHang)
+                          ? null
+                          : () => _handleHuyDon(order),
+                      icon: _cancellingIds.contains(order.maDonHang)
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.error),
+                            )
+                          : const Icon(Icons.cancel_outlined, size: 18, color: AppColors.error),
+                      label: Text(
+                        _cancellingIds.contains(order.maDonHang)
+                            ? 'Đang hủy & hoàn tiền...'
+                            : 'Hủy đơn & Hoàn ${TimeHelper.formatVND(order.soTienTamKhoa)} về ví',
+                        style: const TextStyle(color: AppColors.error, fontWeight: FontWeight.bold, fontSize: 12),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: AppColors.error),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  )
+                else
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.grey.shade300),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.lock_clock, size: 15, color: AppColors.textSecondary),
+                        SizedBox(width: 6),
+                        Text(
+                          'Đã qua giờ chốt 10:00 — Không thể hủy đơn',
+                          style: TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
 
               // Mã đối soát PIN cho Khách (CHỈ hiện khi Chờ chốt / Đang giao)
               if (order.trangThaiDonHang == 'Chờ chốt' || order.trangThaiDonHang == 'Đang giao') ...[
@@ -325,6 +443,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
       case 'Đang giao':
         return Colors.blue;
       case 'Đã hủy tự động':
+      case 'Đã hủy bởi khách':
         return AppColors.error;
       case 'Chờ chốt':
       default:
@@ -340,6 +459,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
       case 'Đang giao':
         return '🚚';
       case 'Đã hủy tự động':
+      case 'Đã hủy bởi khách':
         return '❌';
       case 'Chờ chốt':
       default:
@@ -349,6 +469,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
 
   @override
   void dispose() {
+    TimeHelper.timeNotifier.removeListener(_onTimeChanged);
     _tabCtrl.dispose();
     super.dispose();
   }

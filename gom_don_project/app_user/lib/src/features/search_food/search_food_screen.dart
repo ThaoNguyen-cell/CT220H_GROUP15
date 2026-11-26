@@ -20,11 +20,15 @@ class _SearchFoodScreenState extends State<SearchFoodScreen> {
   List<MerchantSearchResult> _results = [];
   bool _isLoading = true;
   String _selectedCategory = 'Tất cả';
+  String _selectedCategoryKw = '';
+  PriceRangeFilter _priceRange = PriceRangeFilter.tatCa;
+  double _minRating = 0.0;
+  FoodSortOption _sortBy = FoodSortOption.macDinh;
 
   final List<Map<String, String>> _categories = [
     {'name': 'Tất cả', 'icon': '🔥', 'kw': ''},
     {'name': 'Cơm tấm / Sườn', 'icon': '🍱', 'kw': 'com'},
-    {'name': 'Trà sữa / Trà', 'icon': '🧋', 'kw': 'tra sua'},
+    {'name': 'Trà sữa / Trà', 'icon': '🧋', 'kw': 'tra'},
     {'name': 'Bún / Phở', 'icon': '🍜', 'kw': 'bun'},
     {'name': 'Bánh mì', 'icon': '🥖', 'kw': 'banh mi'},
     {'name': 'Gà rán', 'icon': '🍗', 'kw': 'ga'},
@@ -41,19 +45,68 @@ class _SearchFoodScreenState extends State<SearchFoodScreen> {
     setState(() => _isLoading = true);
     await _controller.layTatCaQuan();
     _onSearchChanged();
-    setState(() => _isLoading = false);
+    if (mounted) setState(() => _isLoading = false);
   }
 
+  FoodFilterCriteria get _currentCriteria => FoodFilterCriteria(
+        keyword: _searchCtrl.text,
+        categoryKeyword: _selectedCategoryKw,
+        priceRange: _priceRange,
+        minRating: _minRating,
+        sortBy: _sortBy,
+      );
+
   void _onSearchChanged() {
-    final filtered = _controller.timKiem(_searchCtrl.text);
+    final filtered = _controller.timKiemNangCao(_currentCriteria);
     setState(() => _results = filtered);
   }
 
+  /// CR-HT01: Chọn danh mục độc lập, không ghi đè mất từ khóa đang gõ
   void _chonDanhMuc(Map<String, String> cat) {
     setState(() {
       _selectedCategory = cat['name']!;
-      _searchCtrl.text = cat['kw']!;
+      _selectedCategoryKw = cat['kw']!;
     });
+    _onSearchChanged();
+  }
+
+  void _datLaiBoLoc() {
+    setState(() {
+      _selectedCategory = 'Tất cả';
+      _selectedCategoryKw = '';
+      _priceRange = PriceRangeFilter.tatCa;
+      _minRating = 0.0;
+      _sortBy = FoodSortOption.macDinh;
+    });
+    _onSearchChanged();
+  }
+
+  String _priceLabel(PriceRangeFilter r) {
+    switch (r) {
+      case PriceRangeFilter.tatCa:
+        return 'Mọi mức giá';
+      case PriceRangeFilter.duoi40k:
+        return '< 40.000đ';
+      case PriceRangeFilter.tu40Den50k:
+        return '40k – 50k';
+      case PriceRangeFilter.tren50k:
+        return '> 50.000đ';
+    }
+  }
+
+  String _sortLabel(FoodSortOption s) {
+    switch (s) {
+      case FoodSortOption.macDinh:
+        return 'Mặc định';
+      case FoodSortOption.danhGiaCao:
+        return 'Đánh giá cao';
+      case FoodSortOption.giaTangDan:
+        return 'Giá tăng dần';
+      case FoodSortOption.giaGiamDan:
+        return 'Giá giảm dần';
+      case FoodSortOption.chietKhauCao:
+        return 'Chiết khấu cao';
+    }
   }
 
   void _chonQuan(MerchantModel merchant) {
@@ -173,6 +226,186 @@ class _SearchFoodScreenState extends State<SearchFoodScreen> {
                     ),
                   );
                 }).toList(),
+              ),
+            ),
+          ),
+
+          // Thanh Lọc Nâng Cao & Sắp Xếp Đa Tiêu Chí (CR-HT01)
+          SliverToBoxAdapter(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+              child: Row(
+                children: [
+                  // Lọc khoảng giá
+                  PopupMenuButton<PriceRangeFilter>(
+                    onSelected: (val) {
+                      setState(() => _priceRange = val);
+                      _onSearchChanged();
+                    },
+                    itemBuilder: (_) => PriceRangeFilter.values
+                        .map((r) => PopupMenuItem(
+                              value: r,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    _priceRange == r
+                                        ? Icons.radio_button_checked
+                                        : Icons.radio_button_off,
+                                    size: 16,
+                                    color: AppColors.primary,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(_priceLabel(r), style: const TextStyle(fontSize: 13)),
+                                ],
+                              ),
+                            ))
+                        .toList(),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: _priceRange != PriceRangeFilter.tatCa
+                            ? AppColors.primary.withValues(alpha: 0.12)
+                            : Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: _priceRange != PriceRangeFilter.tatCa
+                              ? AppColors.primary
+                              : Colors.grey.shade300,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.payments_outlined,
+                              size: 14,
+                              color: _priceRange != PriceRangeFilter.tatCa
+                                  ? AppColors.primary
+                                  : AppColors.textSecondary),
+                          const SizedBox(width: 4),
+                          Text(
+                            _priceLabel(_priceRange),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: _priceRange != PriceRangeFilter.tatCa
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                              color: _priceRange != PriceRangeFilter.tatCa
+                                  ? AppColors.primary
+                                  : AppColors.textPrimary,
+                            ),
+                          ),
+                          const Icon(Icons.arrow_drop_down, size: 16),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+
+                  // Lọc đánh giá >= 4.8 sao
+                  FilterChip(
+                    label: const Text('⭐ ≥ 4.8'),
+                    selected: _minRating >= 4.8,
+                    onSelected: (selected) {
+                      setState(() => _minRating = selected ? 4.8 : 0.0);
+                      _onSearchChanged();
+                    },
+                    selectedColor: Colors.amber.shade100,
+                    backgroundColor: Colors.white,
+                    checkmarkColor: Colors.amber.shade900,
+                    labelStyle: TextStyle(
+                      fontSize: 12,
+                      fontWeight: _minRating >= 4.8 ? FontWeight.bold : FontWeight.normal,
+                      color: _minRating >= 4.8 ? Colors.amber.shade900 : AppColors.textPrimary,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      side: BorderSide(
+                        color: _minRating >= 4.8 ? Colors.amber.shade700 : Colors.grey.shade300,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+
+                  // Sắp xếp
+                  PopupMenuButton<FoodSortOption>(
+                    onSelected: (val) {
+                      setState(() => _sortBy = val);
+                      _onSearchChanged();
+                    },
+                    itemBuilder: (_) => FoodSortOption.values
+                        .map((s) => PopupMenuItem(
+                              value: s,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    _sortBy == s
+                                        ? Icons.check_circle
+                                        : Icons.circle_outlined,
+                                    size: 16,
+                                    color: AppColors.primary,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(_sortLabel(s), style: const TextStyle(fontSize: 13)),
+                                ],
+                              ),
+                            ))
+                        .toList(),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: _sortBy != FoodSortOption.macDinh
+                            ? AppColors.primary.withValues(alpha: 0.12)
+                            : Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: _sortBy != FoodSortOption.macDinh
+                              ? AppColors.primary
+                              : Colors.grey.shade300,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.sort,
+                              size: 14,
+                              color: _sortBy != FoodSortOption.macDinh
+                                  ? AppColors.primary
+                                  : AppColors.textSecondary),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Sắp xếp: ${_sortLabel(_sortBy)}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: _sortBy != FoodSortOption.macDinh
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                              color: _sortBy != FoodSortOption.macDinh
+                                  ? AppColors.primary
+                                  : AppColors.textPrimary,
+                            ),
+                          ),
+                          const Icon(Icons.arrow_drop_down, size: 16),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  // Nút đặt lại bộ lọc
+                  if (_currentCriteria.coBoLocNangCao) ...[
+                    const SizedBox(width: 8),
+                    ActionChip(
+                      label: const Text('Đặt lại', style: TextStyle(fontSize: 11, color: AppColors.error)),
+                      avatar: const Icon(Icons.refresh, size: 14, color: AppColors.error),
+                      backgroundColor: AppColors.error.withValues(alpha: 0.08),
+                      onPressed: _datLaiBoLoc,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        side: BorderSide(color: AppColors.error.withValues(alpha: 0.3)),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -405,8 +638,9 @@ class _SearchFoodScreenState extends State<SearchFoodScreen> {
                     style: const TextStyle(fontSize: 12, color: AppColors.accent))),
               ]),
 
-              // 🔥 HIỂN THỊ CÁC MÓN KHỚP TỪ KHÓA TÌM KIẾM (Nếu tìm món cụ thể)
-              if (matchingFoods.isNotEmpty && _searchCtrl.text.trim().isNotEmpty) ...[
+              // 🔥 HIỂN THỊ CÁC MÓN KHỚP TỪ KHÓA / BỘ LỌC (CR-HT01)
+              if (matchingFoods.isNotEmpty &&
+                  (_searchCtrl.text.trim().isNotEmpty || _currentCriteria.coBoLocNangCao)) ...[
                 const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.all(8),
