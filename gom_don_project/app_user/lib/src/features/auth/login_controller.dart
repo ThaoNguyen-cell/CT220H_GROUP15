@@ -12,7 +12,7 @@ class LoginController {
   FirebaseFirestore get _db => FirebaseFirestore.instance;
 
   /// Tự động khởi tạo & khôi phục phiên đăng nhập khi bật ứng dụng (Auto-login)
-  /// CR-HC01: Tránh crash khi mockUsers rỗng và không đăng nhập nhầm tài khoản đã bị xóa
+  /// CR-COR01: Tránh crash khi mockUsers rỗng và không đăng nhập nhầm tài khoản đã bị xóa
   static Future<bool> khoiTaoPhienDangNhap() async {
     final prefs = await SharedPreferences.getInstance();
     final savedPhone = prefs.getString(_userPhoneKey);

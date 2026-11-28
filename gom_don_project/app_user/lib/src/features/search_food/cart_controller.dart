@@ -29,14 +29,14 @@ class CartController {
 
   // ── Mutators ─────────────────────────────────────
 
-  /// Kiểm tra xem giỏ hàng hiện đang có món của một quán khác hay không (CR-HC02)
+  /// Kiểm tra xem giỏ hàng hiện đang có món của một quán khác hay không (CR-COR02)
   bool khacQuanDangChon(MerchantModel merchant) {
     return _items.isNotEmpty &&
         _merchant != null &&
         _merchant!.maQuan != merchant.maQuan;
   }
 
-  /// Khởi tạo giỏ cho quán mới — chỉ ghi đè khi giỏ rỗng hoặc có cờ xacNhanXoaGioCu = true (CR-HC02)
+  /// Khởi tạo giỏ cho quán mới — chỉ ghi đè khi giỏ rỗng hoặc có cờ xacNhanXoaGioCu = true (CR-COR02)
   bool setMerchant(MerchantModel merchant, {bool xacNhanXoaGioCu = false}) {
     if (khacQuanDangChon(merchant)) {
       if (!xacNhanXoaGioCu) {
@@ -88,7 +88,7 @@ class CartController {
     }
   }
 
-  /// Xóa toàn bộ giỏ hàng & reset mã phòng gom đang gắn (CR-HC02)
+  /// Xóa toàn bộ giỏ hàng & reset mã phòng gom đang gắn (CR-COR02)
   void clearCart() {
     _items.clear();
     _merchant = null;

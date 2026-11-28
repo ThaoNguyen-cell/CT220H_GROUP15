@@ -9,7 +9,7 @@ import 'package:shared/services/time_helper.dart';
 import 'package:shared/test/mock_data.dart';
 
 /// ============================================================
-/// ROOM MERGER SERVICE — Logic Bán Kính Động & Gộp Hub (CR-HC02)
+/// ROOM MERGER SERVICE — Logic Bán Kính Động & Gộp Hub (CR-COR02)
 /// ============================================================
 
 class GopHubResult {
@@ -58,7 +58,7 @@ class RoomMergerService {
   static const int maxWhereIn = 30;
 
   // ─────────────────────────────────────────────────────────────
-  // 1. KIỂM TRA THỜI GIAN & TIỆN ÍCH THUẦN (CR-HC02)
+  // 1. KIỂM TRA THỜI GIAN & TIỆN ÍCH THUẦN (CR-COR02)
   // ─────────────────────────────────────────────────────────────
 
   /// Kiểm tra giờ hiện tại đã đến 9h30 chưa — dùng TimeHelper để hỗ trợ giờ giả lập Dev
@@ -78,7 +78,7 @@ class RoomMergerService {
     return daDenoGioNoRong(giasLapNoRong: giasLapNoRong) && room.dangGom && chuaBiGop;
   }
 
-  /// CR-HC02: Công thức đếm tổng số phần món thống nhất giữa nhánh Online & Offline
+  /// CR-COR02: Công thức đếm tổng số phần món thống nhất giữa nhánh Online & Offline
   /// (tính theo tổng `item.soLuong` thay vì `danhSachMonAn.length`)
   static int tinhTongSoMon(List<OrderModel> orders) {
     return orders.fold<int>(
@@ -87,7 +87,7 @@ class RoomMergerService {
     );
   }
 
-  /// CR-HC02: Kiểm tra 2 phòng có cùng phiên ngày giao hợp lệ để gộp không
+  /// CR-COR02: Kiểm tra 2 phòng có cùng phiên ngày giao hợp lệ để gộp không
   /// (bắt buộc cả 2 phòng đều có `ngayGiao` khác rỗng và trùng khớp nhau).
   static bool cungNgayPhienHopLe(String ngayA, String ngayB) {
     final a = ngayA.trim();
@@ -95,7 +95,7 @@ class RoomMergerService {
     return a.isNotEmpty && b.isNotEmpty && a == b;
   }
 
-  /// CR-HC02: Chia lô danh sách mã phòng cho truy vấn Firestore `whereIn` (<= 30 IDs/query)
+  /// CR-COR02: Chia lô danh sách mã phòng cho truy vấn Firestore `whereIn` (<= 30 IDs/query)
   static List<List<T>> chiaLoTruyVan<T>(List<T> items, {int maxIn = maxWhereIn}) {
     return CutOffPolicy.chiaLo(items, kichThuocLo: maxIn);
   }
@@ -140,10 +140,10 @@ class RoomMergerService {
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 4. QUY TẮC CHỌN PHÒNG CHÍNH TẤT ĐỊNH (STRICT WEAK ORDERING — CR-HC02)
+  // 4. QUY TẮC CHỌN PHÒNG CHÍNH TẤT ĐỊNH (STRICT WEAK ORDERING — CR-COR02)
   // ─────────────────────────────────────────────────────────────
 
-  /// CR-HC02: Bộ so sánh thứ tự toàn phần (total order comparator) để chọn PHÒNG CHÍNH:
+  /// CR-COR02: Bộ so sánh thứ tự toàn phần (total order comparator) để chọn PHÒNG CHÍNH:
   ///   1. Số thành viên nhiều hơn đứng trước (giảm số đơn phải di chuyển).
   ///   2. Tổng số món nhiều hơn đứng trước.
   ///   3. Thời gian tạo sớm hơn đứng trước.
@@ -193,7 +193,7 @@ class RoomMergerService {
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 5. GỘP PHÒNG (OFFLINE / MOCKDATA) — CR-HC02
+  // 5. GỘP PHÒNG (OFFLINE / MOCKDATA) — CR-COR02
   // ─────────────────────────────────────────────────────────────
 
   /// Gộp phòng Hub lân cận vào phòng nhận hàng (nhánh Offline/MockData):
@@ -213,7 +213,7 @@ class RoomMergerService {
     final soMonGop = tinhTongSoMon(donMoi);
     final soThanhVienMoi = phongNhanHang.soThanhVien + soDonChuyen;
 
-    // CR-HC02: Cập nhật lại phiShipThucTe cho tất cả đơn thuộc phòng chính sau khi gộp
+    // CR-COR02: Cập nhật lại phiShipThucTe cho tất cả đơn thuộc phòng chính sau khi gộp
     for (int i = 0; i < MockData.mockOrders.length; i++) {
       final order = MockData.mockOrders[i];
       if (order.maPhong == phongNhanHang.maPhong) {
@@ -251,7 +251,7 @@ class RoomMergerService {
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 6. HÀM CHÍNH — PIPELINE GỘP HUB (CR-HC02)
+  // 6. HÀM CHÍNH — PIPELINE GỘP HUB (CR-COR02)
   // ─────────────────────────────────────────────────────────────
 
   /// Chạy toàn bộ pipeline gộp Hub cho một phòng cụ thể.
@@ -300,7 +300,7 @@ class RoomMergerService {
         );
       }
 
-      // CR-HC02: Sắp xếp tất định bằng strict weak ordering
+      // CR-COR02: Sắp xếp tất định bằng strict weak ordering
       candidateRooms.sort(soSanhUuTienPhong);
 
       final phongChinh = candidateRooms.first;
@@ -394,7 +394,7 @@ class RoomMergerService {
         );
       }
 
-      // CR-HC02: Chọn PHÒNG CHÍNH tất định bằng strict weak ordering
+      // CR-COR02: Chọn PHÒNG CHÍNH tất định bằng strict weak ordering
       final candidateRooms = [phong, ...phongNguonList];
       candidateRooms.sort(soSanhUuTienPhong);
 
@@ -402,7 +402,7 @@ class RoomMergerService {
       final actualSourceRooms =
           candidateRooms.where((r) => r.maPhong != phongChinh.maPhong).toList();
 
-      // 3. Truy vấn đơn hàng của phòng nguồn theo lô whereIn <= 30 phần tử (CR-HC02)
+      // 3. Truy vấn đơn hàng của phòng nguồn theo lô whereIn <= 30 phần tử (CR-COR02)
       final phongNguonIds = actualSourceRooms.map((r) => r.maPhong).toList();
       final Map<String, QueryDocumentSnapshot<Map<String, dynamic>>> sourceOrderDocs = {};
       for (final chunk in chiaLoTruyVan(phongNguonIds)) {
@@ -429,7 +429,7 @@ class RoomMergerService {
         destOrderDocs[doc.id] = doc;
       }
 
-      // 5. CR-HC02: Chốt trạng thái gộp phòng trong Firestore Transaction nguyên tử
+      // 5. CR-COR02: Chốt trạng thái gộp phòng trong Firestore Transaction nguyên tử
       //    để chống gộp trùng / ghi đè sai khi nhiều thiết bị chạy song song lúc 09:30 AM.
       final List<RoomModel> committedSources = [];
       int finalMemberCount = phongChinh.soThanhVien;
@@ -520,7 +520,7 @@ class RoomMergerService {
         );
       }
 
-      // 6. CR-HC02: Chuyển phòng & TÍNH LẠI PhiShipThucTe cho TOÀN BỘ đơn (phòng nguồn + phòng chính)
+      // 6. CR-COR02: Chuyển phòng & TÍNH LẠI PhiShipThucTe cho TOÀN BỘ đơn (phòng nguồn + phòng chính)
       //    chia lô <= 450 thao tác/WriteBatch để không vấp trần 500 ops của Firestore.
       final committedSourceIds = committedSources.map((r) => r.maPhong).toSet();
       final Map<String, QueryDocumentSnapshot<Map<String, dynamic>>> allOrdersToUpdate = {};

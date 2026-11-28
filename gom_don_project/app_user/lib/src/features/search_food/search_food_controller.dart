@@ -20,7 +20,7 @@ String removeVietnameseTones(String str) {
   return result;
 }
 
-/// Tùy chọn sắp xếp kết quả tìm kiếm (CR-HT01)
+/// Tùy chọn sắp xếp kết quả tìm kiếm (CR-PER01)
 enum FoodSortOption {
   macDinh,
   danhGiaCao,
@@ -29,7 +29,7 @@ enum FoodSortOption {
   chietKhauCao,
 }
 
-/// Bộ lọc khoảng giá món ăn (CR-HT01)
+/// Bộ lọc khoảng giá món ăn (CR-PER01)
 enum PriceRangeFilter {
   tatCa,
   duoi40k,
@@ -37,7 +37,7 @@ enum PriceRangeFilter {
   tren50k,
 }
 
-/// Tiêu chí tìm kiếm & lọc đa chiều (CR-HT01)
+/// Tiêu chí tìm kiếm & lọc đa chiều (CR-PER01)
 class FoodFilterCriteria {
   final String keyword;
   final String categoryKeyword;
@@ -140,7 +140,7 @@ class SearchFoodController {
     return timKiemNangCao(FoodFilterCriteria(keyword: keyword));
   }
 
-  /// Tìm kiếm & Lọc đa tiêu chí (Từ khóa + Danh mục + Khoảng giá + Rating + Sắp xếp) (CR-HT01)
+  /// Tìm kiếm & Lọc đa tiêu chí (Từ khóa + Danh mục + Khoảng giá + Rating + Sắp xếp) (CR-PER01)
   List<MerchantSearchResult> timKiemNangCao(FoodFilterCriteria criteria) {
     final kwTokens = removeVietnameseTones(criteria.keyword.trim())
         .split(RegExp(r'\s+'))

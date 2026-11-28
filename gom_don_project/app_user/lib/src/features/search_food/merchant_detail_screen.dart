@@ -23,7 +23,7 @@ class _MerchantDetailScreenState extends State<MerchantDetailScreen> {
   @override
   void initState() {
     super.initState();
-    // CR-HC02: Không tự động xóa giỏ hàng quán cũ khi chỉ mới mở xem thực đơn quán mới
+    // CR-COR02: Không tự động xóa giỏ hàng quán cũ khi chỉ mới mở xem thực đơn quán mới
     if (_cart.isEmpty) {
       _cart.setMerchant(widget.merchant);
     }

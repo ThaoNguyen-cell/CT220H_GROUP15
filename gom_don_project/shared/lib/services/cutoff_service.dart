@@ -4,7 +4,7 @@ import 'package:shared/services/firebase_core.dart';
 import 'package:shared/services/time_helper.dart';
 
 /// Service tự động chốt đơn trên Firestore Cloud khi mốc 10:00 AM được kích hoạt.
-/// CR-HC01: Đảm bảo toàn vẹn tất toán tài chính, lũy đẳng (idempotency) và an toàn tương tranh
+/// CR-COR01: Đảm bảo toàn vẹn tất toán tài chính, lũy đẳng (idempotency) và an toàn tương tranh
 /// khi 3 ứng dụng (app_user, app_driver, app_merchant) cùng gọi tiến trình chốt đơn lúc 10:00 AM.
 class CutOffService {
   CutOffService._();
@@ -32,7 +32,7 @@ class CutOffService {
       final db = FirebaseFirestore.instance;
       final ngayHienTai = TimeHelper.layNgayPhienHienTai();
 
-      // CR-HC01: Truy vấn có điều kiện (indexed query) thay vì full-collection scan toàn bộ lịch sử rooms
+      // CR-COR01: Truy vấn có điều kiện (indexed query) thay vì full-collection scan toàn bộ lịch sử rooms
       const activeStatuses = ['Đang gom', 'Chờ chốt'];
       final roomSnap1 = await db
           .collection('rooms')
@@ -98,7 +98,7 @@ class CutOffService {
           if (rawShip is num && rawShip > 0) phiShipGoc = rawShip.toInt();
         }
 
-        // CR-HC01: Áp dụng chính sách chốt đơn chuẩn hóa
+        // CR-COR01: Áp dụng chính sách chốt đơn chuẩn hóa
         final decision = CutOffPolicy.danhGiaChotPhong(
           donChoChot,
           phiShipGoc: phiShipGoc,
@@ -150,7 +150,7 @@ class CutOffService {
             '${decision.donHuyHoanTien.length} đơn hủy hoàn tiền)',
           );
         } else {
-          // Phòng thất bại (gồm cả phòng 0 đơn chờ chốt — CR-HC01 tránh đẩy phòng ma xuống bếp)
+          // Phòng thất bại (gồm cả phòng 0 đơn chờ chốt — CR-COR01 tránh đẩy phòng ma xuống bếp)
           await roomRef.update({
             'TrangThaiPhong': 'Thất bại',
             'trangThaiPhong': 'Thất bại',
@@ -171,7 +171,7 @@ class CutOffService {
     }
   }
 
-  /// Hủy đơn và hoàn 100% tiền tạm khóa vào ví trong MỘT Firestore Transaction nguyên tử (CR-HC01).
+  /// Hủy đơn và hoàn 100% tiền tạm khóa vào ví trong MỘT Firestore Transaction nguyên tử (CR-COR01).
   /// Kiểm tra kép trạng thái đơn + cờ `DaHoanTien` + mã giao dịch xác định `TX_HOAN_DAMBAORE_<maDon>`
   /// để chống hoàn tiền trùng (double-refund) khi nhiều thiết bị/app cùng chốt đơn lúc 10:00 AM.
   static Future<bool> _huyVaHoanTienNguyenTu(

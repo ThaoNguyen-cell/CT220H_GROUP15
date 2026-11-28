@@ -102,7 +102,7 @@ class MockData {
   ];
 
   // ─────────────────────────────────────────────────────────
-  // 2. DANH SÁCH NGƯỜI DÙNG / KHÁCH HÀNG (4 users - CR-HC01)
+  // 2. DANH SÁCH NGƯỜI DÙNG / KHÁCH HÀNG (4 users - CR-COR01)
   // ─────────────────────────────────────────────────────────
   static final List<UserModel> mockUsers = [
     UserModel(

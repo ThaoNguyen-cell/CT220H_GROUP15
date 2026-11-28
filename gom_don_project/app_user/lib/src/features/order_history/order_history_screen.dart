@@ -53,7 +53,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
     if (!mounted) return;
     setState(() {
       _allOrders = orders;
-      // CR-HC02: Giữ nguyên tiêu chí lọc của tab đang chọn sau khi làm mới
+      // CR-COR02: Giữ nguyên tiêu chí lọc của tab đang chọn sau khi làm mới
       _filtered = _controller.locTheoTrangThai(orders, _selectedFilter);
       _isLoading = false;
     });
@@ -312,7 +312,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
               const SizedBox(height: 6),
               _infoRow('Chế độ đặt:', order.luaChonCaiDat),
 
-              // Nút Hủy đơn chủ động trước 10:00 AM (CR-HT03)
+              // Nút Hủy đơn chủ động trước 10:00 AM (CR-PER03)
               if (order.trangThaiDonHang == 'Chờ chốt') ...[
                 const SizedBox(height: 12),
                 if (OrderHistoryController.coTheHuyDon(order))

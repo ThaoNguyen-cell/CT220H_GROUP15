@@ -60,10 +60,10 @@ OrderModel _buildOrder({
 
 void main() {
   // =========================================================================
-  // CR-HC01: TOÀN VẸN TẤT TOÁN TÀI CHÍNH & TƯƠNG TRANH CHỐT ĐƠN 10:00 AM
+  // CR-COR01: TOÀN VẸN TẤT TOÁN TÀI CHÍNH & TƯƠNG TRANH CHỐT ĐƠN 10:00 AM
   // =========================================================================
-  group('CR-HC01: Chính sách tất toán chốt đơn 10:00 AM & Lũy đẳng (CutOffPolicy)', () {
-    test('TC-HC01.1: Phòng đạt >= 6 người (4 Chắc chắn ăn + 2 Đảm bảo rẻ) giữ cả 6 đơn với Freeship 0đ', () {
+  group('CR-COR01: Chính sách tất toán chốt đơn 10:00 AM & Lũy đẳng (CutOffPolicy)', () {
+    test('TC-COR01.1: Phòng đạt >= 6 người (4 Chắc chắn ăn + 2 Đảm bảo rẻ) giữ cả 6 đơn với Freeship 0đ', () {
       final orders = [
         _fakeOrderDoc('DH01', 'Chắc chắn ăn'),
         _fakeOrderDoc('DH02', 'Chắc chắn ăn'),
@@ -82,7 +82,7 @@ void main() {
       expect(decision.phiShipThucTeSauChot, equals(0));
     });
 
-    test('TC-HC01.2: Phòng gồm 6 đơn toàn Đảm bảo rẻ vẫn đạt Freeship 0đ và chốt Thành công', () {
+    test('TC-COR01.2: Phòng gồm 6 đơn toàn Đảm bảo rẻ vẫn đạt Freeship 0đ và chốt Thành công', () {
       final orders = List.generate(6, (i) => _fakeOrderDoc('DH_R$i', 'Đảm bảo rẻ'));
 
       final decision = CutOffPolicy.danhGiaChotPhong(orders);
@@ -92,7 +92,7 @@ void main() {
       expect(decision.phiShipThucTeSauChot, equals(0));
     });
 
-    test('TC-HC01.3: Phòng 5 người (4 Chắc chắn ăn + 1 Đảm bảo rẻ) hủy 1 đơn và tính lại ship = 7.500đ', () {
+    test('TC-COR01.3: Phòng 5 người (4 Chắc chắn ăn + 1 Đảm bảo rẻ) hủy 1 đơn và tính lại ship = 7.500đ', () {
       final orders = [
         _fakeOrderDoc('DH01', 'Chắc chắn ăn'),
         _fakeOrderDoc('DH02', 'Chắc chắn ăn'),
@@ -110,7 +110,7 @@ void main() {
       expect(decision.phiShipThucTeSauChot, equals(7500));
     });
 
-    test('TC-HC01.4: Phòng rỗng 0 đơn hoặc phòng < 6 toàn Đảm bảo rẻ đều chốt Thất bại (không đẩy bếp)', () {
+    test('TC-COR01.4: Phòng rỗng 0 đơn hoặc phòng < 6 toàn Đảm bảo rẻ đều chốt Thất bại (không đẩy bếp)', () {
       final emptyDecision = CutOffPolicy.danhGiaChotPhong(const []);
       expect(emptyDecision.phongThanhCong, isFalse);
       expect(emptyDecision.trangThaiPhong, equals('Thất bại'));
@@ -125,7 +125,7 @@ void main() {
       expect(orphanDecision.donHuyHoanTien.length, equals(3));
     });
 
-    test('TC-HC01.5: Mã giao dịch hoàn tiền lũy đẳng, đúng loại sổ cái và chia lô <= 450 ops', () {
+    test('TC-COR01.5: Mã giao dịch hoàn tiền lũy đẳng, đúng loại sổ cái và chia lô <= 450 ops', () {
       final txA = CutOffPolicy.taoMaGiaoDichHoanTien('DH1732780001');
       final txB = CutOffPolicy.taoMaGiaoDichHoanTien('DH1732780001');
       expect(txA, equals('TX_HOAN_DAMBAORE_DH1732780001'));
@@ -138,15 +138,15 @@ void main() {
   });
 
   // =========================================================================
-  // CR-HC02: TÍNH TẤT ĐỊNH & BẤT BIẾN DỮ LIỆU THUẬT TOÁN GỘP HUB 09:30 AM
+  // CR-COR02: TÍNH TẤT ĐỊNH & BẤT BIẾN DỮ LIỆU THUẬT TOÁN GỘP HUB 09:30 AM
   // =========================================================================
-  group('CR-HC02: Thuật toán Gộp Hub 09:30 AM tất định & tính lại phí ship (RoomMergerService)', () {
+  group('CR-COR02: Thuật toán Gộp Hub 09:30 AM tất định & tính lại phí ship (RoomMergerService)', () {
     setUp(() {
       MockData.mockRooms.clear();
       MockData.mockOrders.clear();
     });
 
-    test('TC-HC02.1: Bộ so sánh soSanhUuTienPhong thỏa Strict Weak Ordering và tất định trên mọi thứ tự', () {
+    test('TC-COR02.1: Bộ so sánh soSanhUuTienPhong thỏa Strict Weak Ordering và tất định trên mọi thứ tự', () {
       final rA = RoomModel(
         maPhong: 'PHONG_HUB_CR01_QA001_2026-11-28',
         maHubGoc: 'HUB_CR01',
@@ -181,7 +181,7 @@ void main() {
       expect(list1.first.maPhong, equals(rA.maPhong));
     });
 
-    test('TC-HC02.2: Gộp 2 phòng (3 + 3 = 6 người) cập nhật lại PhiShipThucTe = 0đ (Freeship) cho mọi đơn', () {
+    test('TC-COR02.2: Gộp 2 phòng (3 + 3 = 6 người) cập nhật lại PhiShipThucTe = 0đ (Freeship) cho mọi đơn', () {
       final phongChinh = RoomModel(
         maPhong: 'ROOM_MAIN_01',
         maHubGoc: 'HUB_CR01',
@@ -224,7 +224,7 @@ void main() {
       expect(allMergedOrders.every((o) => o.phiShipThucTe == 0), isTrue);
     });
 
-    test('TC-HC02.3: Đồng nhất công thức tinhTongSoMon theo tổng item.soLuong giữa Online & Offline', () {
+    test('TC-COR02.3: Đồng nhất công thức tinhTongSoMon theo tổng item.soLuong giữa Online & Offline', () {
       final phongChinh = RoomModel(
         maPhong: 'ROOM_M',
         maHubGoc: 'HUB_CR01',
@@ -258,7 +258,7 @@ void main() {
       expect(RoomMergerService.tinhTongSoMon(MockData.getOrdersByRoom('ROOM_M')), equals(5));
     });
 
-    test('TC-HC02.4: Khóa gộp khác ngày phiên (hoặc ngayGiao rỗng) & chặn gộp lặp phòng phụ', () {
+    test('TC-COR02.4: Khóa gộp khác ngày phiên (hoặc ngayGiao rỗng) & chặn gộp lặp phòng phụ', () {
       expect(RoomMergerService.cungNgayPhienHopLe('2026-11-28', '2026-11-28'), isTrue);
       expect(RoomMergerService.cungNgayPhienHopLe('2026-11-28', '2026-11-29'), isFalse);
       expect(RoomMergerService.cungNgayPhienHopLe('', '2026-11-28'), isFalse);
@@ -276,11 +276,11 @@ void main() {
       expect(RoomMergerService.canNoRong(subRoom, giasLapNoRong: true), isFalse);
     });
 
-    test('TC-HC02.5: Chia lô truy vấn whereIn <= 30 phần tử & đọc số dư ví an toàn (không fallback 500k)', () {
+    test('TC-COR02.5: Chia lô truy vấn whereIn <= 30 phần tử & đọc số dư ví an toàn (không fallback 500k)', () {
       final whereInChunks = RoomMergerService.chiaLoTruyVan(List.generate(75, (i) => 'R_$i'));
       expect(whereInChunks.map((c) => c.length).toList(), equals([30, 30, 15]));
 
-      // CR-HC03: Thiếu trường SoDuVi phải trả về 0.0, không tự cộng khống 500.000đ
+      // CR-COR03: Thiếu trường SoDuVi phải trả về 0.0, không tự cộng khống 500.000đ
       expect(PaymentController.docSoDuViAnToan(const {}), equals(0.0));
       expect(PaymentController.docSoDuViAnToan({'SoDuVi': 250000}), equals(250000.0));
       expect(PaymentController.docSoDuViAnToan({'soDuVi': 180000.0}), equals(180000.0));

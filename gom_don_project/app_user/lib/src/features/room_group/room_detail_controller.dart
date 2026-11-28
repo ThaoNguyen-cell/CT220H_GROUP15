@@ -15,7 +15,7 @@ class RoomDetailController {
   Timer? _mergerTimer;
   FirebaseFirestore get _db => FirebaseFirestore.instance;
 
-  /// Tạo mã phòng gom chuẩn hóa theo ngày phiên giao hàng (CR-HC03)
+  /// Tạo mã phòng gom chuẩn hóa theo ngày phiên giao hàng (CR-COR03)
   static String taoMaPhongChuan(String maHub, String maQuan, {String? ngayGiao}) {
     final ngayPhien = ngayGiao ?? TimeHelper.tinhNgayGiao();
     return 'PHONG_${maHub}_${maQuan}_$ngayPhien';
@@ -49,7 +49,7 @@ class RoomDetailController {
   /// Nguyên tắc GomĐơn: 1 Phòng = 1 Hub + 1 Quán
   /// Nếu không có → tự tạo phòng mới
   Future<RoomModel> timHoacTaoPhong(String maHub, {String maQuan = 'QA001', String? tenQuan}) async {
-    // CR-HC03: Đồng bộ ngày phiên giao hàng theo mốc chốt 10:00 AM (trước 10h = hôm nay, sau 10h = ngày mai)
+    // CR-COR03: Đồng bộ ngày phiên giao hàng theo mốc chốt 10:00 AM (trước 10h = hôm nay, sau 10h = ngày mai)
     final ngaySuDung = TimeHelper.tinhNgayGiao();
     final maPhongChuan = taoMaPhongChuan(maHub, maQuan, ngayGiao: ngaySuDung);
 

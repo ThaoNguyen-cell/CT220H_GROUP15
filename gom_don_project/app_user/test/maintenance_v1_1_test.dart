@@ -29,7 +29,7 @@ void main() {
   // HỒI QUY LUỒNG XÁC THỰC & PHIÊN ĐĂNG NHẬP (BASELINE REGRESSION)
   // =========================================================================
   group('Hồi quy luồng Xác thực & Phiên đăng nhập (Baseline Regression)', () {
-    test('TC-HC01.1: Từ chối số điện thoại chứa chữ cái hoặc sai đầu số VN', () async {
+    test('TC-COR01.1: Từ chối số điện thoại chứa chữ cái hoặc sai đầu số VN', () async {
       final reg = RegisterController();
       expect(RegisterController.kiemTraSoDienThoaiHopLe('abcdefghij'), isFalse);
       expect(RegisterController.kiemTraSoDienThoaiHopLe('0123456789'), isFalse);
@@ -45,13 +45,13 @@ void main() {
       expect(err, contains('định dạng'));
     });
 
-    test('TC-HC01.2: Chấp nhận và chuẩn hóa số điện thoại +84 thành 0...', () {
+    test('TC-COR01.2: Chấp nhận và chuẩn hóa số điện thoại +84 thành 0...', () {
       expect(RegisterController.chuanHoaSoDienThoai('+84 901-234-567'), equals('0901234567'));
       expect(RegisterController.kiemTraSoDienThoaiHopLe('+84901234567'), isTrue);
       expect(RegisterController.kiemTraSoDienThoaiHopLe('0987654321'), isTrue);
     });
 
-    test('TC-HC01.3: MockData.mockUsers đầy đủ 4 user khớp mockOrders & đăng nhập offline thành công', () async {
+    test('TC-COR01.3: MockData.mockUsers đầy đủ 4 user khớp mockOrders & đăng nhập offline thành công', () async {
       expect(MockData.mockUsers.length, greaterThanOrEqualTo(4));
       final login = LoginController();
       final ok = await login.dangNhap(soDienThoai: '0901234567', matKhau: '123456');
@@ -59,7 +59,7 @@ void main() {
       expect(LoginController.currentUser?.maKhachHang, equals('KH001'));
     });
 
-    test('TC-HC01.4: Auto-login từ chối phiên không tồn tại, không crash hay gán nhầm user', () async {
+    test('TC-COR01.4: Auto-login từ chối phiên không tồn tại, không crash hay gán nhầm user', () async {
       SharedPreferences.setMockInitialValues({'logged_user_phone': '0999888777'});
       final ok = await LoginController.khoiTaoPhienDangNhap();
       expect(ok, isFalse);
@@ -71,7 +71,7 @@ void main() {
   // HỒI QUY LUỒNG QUÁN TRANG CHỦ, GIỎ HÀNG & LỊCH SỬ ĐƠN (BASELINE REGRESSION)
   // =========================================================================
   group('Hồi quy luồng Quán, Giỏ hàng & Lịch sử đơn (Baseline Regression)', () {
-    test('TC-HC02.1: HomeController.layQuanTheoId tìm thấy đủ 3 quán QA001, QA002, QA003', () async {
+    test('TC-COR02.1: HomeController.layQuanTheoId tìm thấy đủ 3 quán QA001, QA002, QA003', () async {
       final home = HomeController();
       final q1 = await home.layQuanTheoId('QA001');
       final q2 = await home.layQuanTheoId('QA002');
@@ -81,7 +81,7 @@ void main() {
       expect(q3?.tenQuan, equals('Bún Bò Huế Chị Ba'));
     });
 
-    test('TC-HC02.2: CartController không tự xóa giỏ cũ khi xem quán mới, chỉ xóa khi xác nhận', () {
+    test('TC-COR02.2: CartController không tự xóa giỏ cũ khi xem quán mới, chỉ xóa khi xác nhận', () {
       final cart = CartController.instance;
       final q1 = MockData.getMerchantById('QA001')!;
       final q2 = MockData.getMerchantById('QA002')!;
@@ -109,7 +109,7 @@ void main() {
       expect(cart.currentRoomId, isNull);
     });
 
-    testWidgets('TC-HC02.3: Mở quán B khi giỏ có món quán A hiển thị hộp thoại cảnh báo',
+    testWidgets('TC-COR02.3: Mở quán B khi giỏ có món quán A hiển thị hộp thoại cảnh báo',
         (WidgetTester tester) async {
       final cart = CartController.instance;
       final q1 = MockData.getMerchantById('QA001')!;
@@ -136,7 +136,7 @@ void main() {
       expect(cart.tongSoLuong, equals(1));
     });
 
-    test('TC-HC02.4: OrderHistoryController hỗ trợ fallback offline & lọc chuẩn xác', () async {
+    test('TC-COR02.4: OrderHistoryController hỗ trợ fallback offline & lọc chuẩn xác', () async {
       LoginController.currentUser = MockData.mockUsers.first; // KH001
       final ctrl = OrderHistoryController();
       final orders = await ctrl.layLichSuDonHang();
@@ -149,10 +149,10 @@ void main() {
   });
 
   // =========================================================================
-  // CR-HC03: ĐỒNG BỘ PHIÊN CHỐT ĐƠN 10H00, DẤU THỜI GIAN THẬT, BATCH CHUNK & 9 HUB
+  // CR-COR03: ĐỒNG BỘ PHIÊN CHỐT ĐƠN 10H00, DẤU THỜI GIAN THẬT, BATCH CHUNK & 9 HUB
   // =========================================================================
-  group('CR-HC03: Hiệu chỉnh Phiên 10:00 AM, Timestamp, Batch Chunk & 9 Hub', () {
-    test('TC-HC03.1: Đặt hàng lúc 10:05 giữ đúng giờ thực 10:05 và vào phòng phiên NGÀY MAI', () async {
+  group('CR-COR03: Hiệu chỉnh Phiên 10:00 AM, Timestamp, Batch Chunk & 9 Hub', () {
+    test('TC-COR03.1: Đặt hàng lúc 10:05 giữ đúng giờ thực 10:05 và vào phòng phiên NGÀY MAI', () async {
       final realNow = DateTime.now();
       final mock1005 = DateTime(realNow.year, realNow.month, realNow.day, 10, 5);
       TimeHelper.customOffset = mock1005.difference(realNow);
@@ -189,7 +189,7 @@ void main() {
       expect(parsedDt.minute, equals(5));
     });
 
-    test('TC-HC03.2: Chia lô cập nhật Firestore không vượt giới hạn 450 thao tác/lô', () {
+    test('TC-COR03.2: Chia lô cập nhật Firestore không vượt giới hạn 450 thao tác/lô', () {
       final dummyList = List<int>.generate(1000, (i) => i);
       final chunks = PaymentController.chiaLoCapNhat(dummyList);
       expect(chunks.length, equals(3)); // 450 + 450 + 100
@@ -198,7 +198,7 @@ void main() {
       expect(chunks[2].length, equals(100));
     });
 
-    test('TC-HC03.3: HomeController.getHubAliases ánh xạ đủ cả 9 Hub (gồm HUB_CR04, CR05, SUB1)', () {
+    test('TC-COR03.3: HomeController.getHubAliases ánh xạ đủ cả 9 Hub (gồm HUB_CR04, CR05, SUB1)', () {
       expect(HomeController.getHubAliases('HUB_CR04'), containsAll(['HUB004', 'HUB_CR04']));
       expect(HomeController.getHubAliases('HUB_CR05'), containsAll(['HUB005', 'HUB_CR05']));
       expect(HomeController.getHubAliases('HUB_CR_SUB1'), containsAll(['HUB006', 'HUB_CR_SUB1']));
@@ -206,10 +206,10 @@ void main() {
   });
 
   // =========================================================================
-  // CR-HT01: TÌM KIẾM & LỌC NÂNG CAO ĐA TIÊU CHÍ + SẮP XẾP THÔNG MINH
+  // CR-PER01: TÌM KIẾM & LỌC NÂNG CAO ĐA TIÊU CHÍ + SẮP XẾP THÔNG MINH
   // =========================================================================
-  group('CR-HT01: Hoàn thiện Tìm kiếm, Lọc đa tiêu chí & Sắp xếp', () {
-    test('TC-HT01.1: Kết hợp Từ khóa không dấu + Khoảng giá + Rating tối thiểu', () {
+  group('CR-PER01: Hoàn thiện Tìm kiếm, Lọc đa tiêu chí & Sắp xếp', () {
+    test('TC-PER01.1: Kết hợp Từ khóa không dấu + Khoảng giá + Rating tối thiểu', () {
       final ctrl = SearchFoodController();
       ctrl.setMerchantsForTest(MockData.mockMerchants);
 
@@ -224,7 +224,7 @@ void main() {
       expect(res.last.merchant.maQuan, equals('QA001'));  // 4.8★ thứ hai
     });
 
-    test('TC-HT01.2: Sắp xếp giá tăng dần & kết hợp danh mục không làm mất từ khóa', () {
+    test('TC-PER01.2: Sắp xếp giá tăng dần & kết hợp danh mục không làm mất từ khóa', () {
       final ctrl = SearchFoodController();
       ctrl.setMerchantsForTest(MockData.mockMerchants);
 
@@ -239,7 +239,7 @@ void main() {
       expect(res.first.matchingFoods.length, equals(2)); // 45k & 40k
     });
 
-    testWidgets('TC-HT01.3: Giao diện SearchFoodScreen giữ nguyên từ khóa khi bấm chip danh mục',
+    testWidgets('TC-PER01.3: Giao diện SearchFoodScreen giữ nguyên từ khóa khi bấm chip danh mục',
         (WidgetTester tester) async {
       await tester.pumpWidget(const MaterialApp(home: SearchFoodScreen()));
       await tester.pumpAndSettle();
@@ -255,10 +255,10 @@ void main() {
   });
 
   // =========================================================================
-  // CR-HT02: DỰ TOÁN PHÍ SHIP THEO BẬC GOM ĐƠN & MINH BẠCH TIẾT KIỆM
+  // CR-PER02: DỰ TOÁN PHÍ SHIP THEO BẬC GOM ĐƠN & MINH BẠCH TIẾT KIỆM
   // =========================================================================
-  group('CR-HT02: Hoàn thiện Dự toán bậc phí ship & Khoản tiết kiệm', () {
-    test('TC-HT02.1: Dự toán đúng các bậc 1, 2, 3, 5, 6 người (Freeship)', () {
+  group('CR-PER02: Hoàn thiện Dự toán bậc phí ship & Khoản tiết kiệm', () {
+    test('TC-PER02.1: Dự toán đúng các bậc 1, 2, 3, 5, 6 người (Freeship)', () {
       final e1 = PaymentController.uocTinhPhiShipGom(phiShipGoc: 30000, soThanhVienHienTai: 0);
       expect(e1.soThanhVienSauKhiThamGia, equals(1));
       expect(e1.phiShipDuKien, equals(30000));
@@ -279,7 +279,7 @@ void main() {
       expect(e6.conThieuDeFreeship, equals(0));
     });
 
-    test('TC-HT02.2: PlaceOrderResult trả kèm phiShipThucTe & tienTietKiemDuKien khớp phòng 3 người', () async {
+    test('TC-PER02.2: PlaceOrderResult trả kèm phiShipThucTe & tienTietKiemDuKien khớp phòng 3 người', () async {
       final realNow = DateTime.now();
       TimeHelper.customOffset = DateTime(realNow.year, realNow.month, realNow.day, 9, 0).difference(realNow);
 
@@ -317,10 +317,10 @@ void main() {
   });
 
   // =========================================================================
-  // CR-HT03: HỦY ĐƠN CHỦ ĐỘNG TRƯỚC 10H00 & HOÀN TIỀN TẠM KHÓA TỰ ĐỘNG
+  // CR-PER03: HỦY ĐƠN CHỦ ĐỘNG TRƯỚC 10H00 & HOÀN TIỀN TẠM KHÓA TỰ ĐỘNG
   // =========================================================================
-  group('CR-HT03: Hoàn thiện Hủy đơn chủ động trước 10:00 AM & Hoàn tiền ví', () {
-    test('TC-HT03.1: Hủy đơn Chờ chốt lúc 09:30 hoàn 100% tiền ví, ghi lịch sử ví & giảm TV phòng', () async {
+  group('CR-PER03: Hoàn thiện Hủy đơn chủ động trước 10:00 AM & Hoàn tiền ví', () {
+    test('TC-PER03.1: Hủy đơn Chờ chốt lúc 09:30 hoàn 100% tiền ví, ghi lịch sử ví & giảm TV phòng', () async {
       final realNow = DateTime.now();
       TimeHelper.customOffset = DateTime(realNow.year, realNow.month, realNow.day, 9, 30).difference(realNow);
 
@@ -394,7 +394,7 @@ void main() {
       expect(MockData.mockWalletTransactions.first.soTien, equals(75000.0));
     });
 
-    test('TC-HT03.2: Từ chối hủy đơn khi đã qua mốc chốt đơn 10:00 AM', () async {
+    test('TC-PER03.2: Từ chối hủy đơn khi đã qua mốc chốt đơn 10:00 AM', () async {
       final realNow = DateTime.now();
       TimeHelper.customOffset = DateTime(realNow.year, realNow.month, realNow.day, 10, 5).difference(realNow);
 
@@ -409,7 +409,7 @@ void main() {
       expect(res.message, contains('10:00'));
     });
 
-    testWidgets('TC-HT03.3: Giao diện OrderHistoryScreen hiện nút Hủy trước 10h và khóa sau 10h',
+    testWidgets('TC-PER03.3: Giao diện OrderHistoryScreen hiện nút Hủy trước 10h và khóa sau 10h',
         (WidgetTester tester) async {
       final realNow = DateTime.now();
       TimeHelper.customOffset = DateTime(realNow.year, realNow.month, realNow.day, 9, 15).difference(realNow);

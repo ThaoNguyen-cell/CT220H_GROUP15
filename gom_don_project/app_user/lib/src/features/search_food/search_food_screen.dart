@@ -61,7 +61,7 @@ class _SearchFoodScreenState extends State<SearchFoodScreen> {
     setState(() => _results = filtered);
   }
 
-  /// CR-HT01: Chọn danh mục độc lập, không ghi đè mất từ khóa đang gõ
+  /// CR-PER01: Chọn danh mục độc lập, không ghi đè mất từ khóa đang gõ
   void _chonDanhMuc(Map<String, String> cat) {
     setState(() {
       _selectedCategory = cat['name']!;
@@ -230,7 +230,7 @@ class _SearchFoodScreenState extends State<SearchFoodScreen> {
             ),
           ),
 
-          // Thanh Lọc Nâng Cao & Sắp Xếp Đa Tiêu Chí (CR-HT01)
+          // Thanh Lọc Nâng Cao & Sắp Xếp Đa Tiêu Chí (CR-PER01)
           SliverToBoxAdapter(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -638,7 +638,7 @@ class _SearchFoodScreenState extends State<SearchFoodScreen> {
                     style: const TextStyle(fontSize: 12, color: AppColors.accent))),
               ]),
 
-              // 🔥 HIỂN THỊ CÁC MÓN KHỚP TỪ KHÓA / BỘ LỌC (CR-HT01)
+              // 🔥 HIỂN THỊ CÁC MÓN KHỚP TỪ KHÓA / BỘ LỌC (CR-PER01)
               if (matchingFoods.isNotEmpty &&
                   (_searchCtrl.text.trim().isNotEmpty || _currentCriteria.coBoLocNangCao)) ...[
                 const SizedBox(height: 8),

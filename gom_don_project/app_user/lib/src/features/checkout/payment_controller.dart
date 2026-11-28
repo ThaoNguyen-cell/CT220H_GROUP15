@@ -10,7 +10,7 @@ import 'package:shared/services/time_helper.dart';
 import '../../core/utils/room_merger_service.dart';
 import '../home/home_controller.dart';
 
-/// Dự toán phí ship & khoản tiết kiệm theo bậc thành viên phòng gom (CR-HT02)
+/// Dự toán phí ship & khoản tiết kiệm theo bậc thành viên phòng gom (CR-PER02)
 class ShippingEstimate {
   static const int nguongFreeship = 6;
 
@@ -34,7 +34,7 @@ class ShippingEstimate {
   double get tyLeLapDay => (soThanhVienSauKhiThamGia / nguongFreeship).clamp(0.0, 1.0);
 }
 
-/// Kết quả sau khi đặt hàng (mở rộng thông tin phí ship thực tế - CR-HT02)
+/// Kết quả sau khi đặt hàng (mở rộng thông tin phí ship thực tế - CR-PER02)
 class PlaceOrderResult {
   final bool success;
   final String message;
@@ -67,7 +67,7 @@ class PaymentController {
   static const int maxFirestoreBatchOps = 450;
   FirebaseFirestore get _db => FirebaseFirestore.instance;
 
-  /// CR-HC03: Đọc số dư ví an toàn từ document Firestore (thiếu trường coi như 0đ, KHÔNG fallback 500.000đ)
+  /// CR-COR03: Đọc số dư ví an toàn từ document Firestore (thiếu trường coi như 0đ, KHÔNG fallback 500.000đ)
   static double docSoDuViAnToan(Map<String, dynamic> userData) {
     final raw = userData['SoDuVi'] ?? userData['soDuVi'];
     return raw is num ? raw.toDouble() : 0.0;
@@ -87,7 +87,7 @@ class PaymentController {
     return (phiShipGoc / soThanhVien).round();
   }
 
-  /// Dự toán chi phí ship & khoản tiết kiệm cho khách trước khi xác nhận đặt đơn (CR-HT02)
+  /// Dự toán chi phí ship & khoản tiết kiệm cho khách trước khi xác nhận đặt đơn (CR-PER02)
   static ShippingEstimate uocTinhPhiShipGom({
     required int phiShipGoc,
     required int soThanhVienHienTai,
@@ -108,7 +108,7 @@ class PaymentController {
     );
   }
 
-  /// Chia danh sách bản ghi cập nhật thành nhiều lô ≤ 450 phần tử (CR-HC03)
+  /// Chia danh sách bản ghi cập nhật thành nhiều lô ≤ 450 phần tử (CR-COR03)
   static List<List<T>> chiaLoCapNhat<T>(List<T> items, {int batchSize = maxFirestoreBatchOps}) {
     if (items.isEmpty) return [];
     final chunks = <List<T>>[];
@@ -119,7 +119,7 @@ class PaymentController {
     return chunks;
   }
 
-  /// Lấy số thành viên hiện tại của phòng gom để dự toán phí ship (CR-HT02)
+  /// Lấy số thành viên hiện tại của phòng gom để dự toán phí ship (CR-PER02)
   Future<int> laySoThanhVienPhong(String maPhong) async {
     if (!FirebaseCoreService.isInitialized) {
       final matched = MockData.mockRooms.where((r) => r.maPhong == maPhong);
@@ -162,7 +162,7 @@ class PaymentController {
     String maHub = 'HUB_CR01',
     String diaChiChiTiet = 'Số 154 Đường 3/2, Ninh Kiều, Cần Thơ',
   }) async {
-    // 1. Lấy user an toàn (tránh crash StateError khi mockUsers rỗng - CR-HC01)
+    // 1. Lấy user an toàn (tránh crash StateError khi mockUsers rỗng - CR-COR01)
     var user = LoginController.currentUser;
     if (user == null && MockData.mockUsers.isNotEmpty) {
       user = MockData.mockUsers.first;
@@ -195,7 +195,7 @@ class PaymentController {
     final maPin = _taoMaPin();
     final maDon = _taoMaDon();
 
-    // CR-HC03: Ghi nhận chính xác thời gian đặt thực tế (không giả mạo thành 09:45 sau 10h)
+    // CR-COR03: Ghi nhận chính xác thời gian đặt thực tế (không giả mạo thành 09:45 sau 10h)
     final orderTime = TimeHelper.now;
     final ngayGiao = TimeHelper.tinhNgayGiao();
     final thoiGianDatStr = orderTime.toIso8601String();
@@ -228,7 +228,7 @@ class PaymentController {
     final yyyy = orderTime.year;
     final nowStr = '$hh:$mm - $dd/$mo/$yyyy';
 
-    // Chế độ Offline / Mock Mode hoàn chỉnh (phục vụ kiểm thử & mất mạng - CR-HC01/CR-HC03)
+    // Chế độ Offline / Mock Mode hoàn chỉnh (phục vụ kiểm thử & mất mạng - CR-COR01/CR-COR03)
     if (!FirebaseCoreService.isInitialized) {
       final existingRoomIdx = MockData.mockRooms.indexWhere((r) => r.maPhong == maPhong);
       final updatedMemberCount = existingRoomIdx >= 0
@@ -364,7 +364,7 @@ class PaymentController {
         transaction.set(orderRef, initialOrderMap);
       });
 
-      // Cập nhật lại phiShipThucTe cho toàn bộ đơn thuộc phòng này (chia lô ≤ 450 ops - CR-HC03)
+      // Cập nhật lại phiShipThucTe cho toàn bộ đơn thuộc phòng này (chia lô ≤ 450 ops - CR-COR03)
       final phiShipCapNhat = tinhPhiShipThucTe(phiShipGoc, updatedMemberCount);
       final snap1 = await _db.collection('orders').where('MaPhong', isEqualTo: maPhong).get();
       final snap2 = await _db.collection('orders').where('maPhong', isEqualTo: maPhong).get();

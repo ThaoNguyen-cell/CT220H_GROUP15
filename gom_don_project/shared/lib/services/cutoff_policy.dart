@@ -1,4 +1,4 @@
-/// Chính sách thuần (pure domain policy) cho tiến trình chốt đơn 10:00 AM (CR-HC01).
+/// Chính sách thuần (pure domain policy) cho tiến trình chốt đơn 10:00 AM (CR-COR01).
 /// Tách khỏi lớp I/O Firestore để đảm bảo 100% kiểm thử tự động, tính lũy đẳng
 /// và nhất quán nghiệp vụ giữa cả 4 phân hệ (app_user, app_driver, app_merchant, app_admin).
 class CutOffOrderDecision {

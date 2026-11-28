@@ -272,7 +272,7 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
   }
 
   Widget _buildMemberCard(OrderModel order, int index) {
-    // CR-HC02: An toàn chuỗi rỗng & bảo mật ẩn danh tên thành viên khác trong phòng gom
+    // CR-COR02: An toàn chuỗi rỗng & bảo mật ẩn danh tên thành viên khác trong phòng gom
     final isMe = LoginController.currentUser != null &&
         order.maKhachHang == LoginController.currentUser!.maKhachHang;
     final displayName = isMe

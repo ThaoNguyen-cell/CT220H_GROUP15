@@ -7,7 +7,7 @@ import 'package:shared/test/mock_data.dart';
 import '../auth/login_controller.dart';
 import '../checkout/payment_controller.dart';
 
-/// Kết quả hủy đơn hàng chủ động trước giờ chốt 10:00 AM (CR-HT03)
+/// Kết quả hủy đơn hàng chủ động trước giờ chốt 10:00 AM (CR-PER03)
 class CancelOrderResult {
   final bool success;
   final String message;
@@ -20,12 +20,12 @@ class CancelOrderResult {
   });
 }
 
-/// Controller: Lấy lịch sử đơn hàng & Hủy đơn chủ động trước giờ chốt (CR-HC02, CR-HT03)
+/// Controller: Lấy lịch sử đơn hàng & Hủy đơn chủ động trước giờ chốt (CR-COR02, CR-PER03)
 class OrderHistoryController {
   FirebaseFirestore get _db => FirebaseFirestore.instance;
   bool isUsingOfflineFallback = false;
 
-  /// Lấy tất cả đơn hàng của user hiện tại (Firestore + fallback ngoại tuyến - CR-HC02)
+  /// Lấy tất cả đơn hàng của user hiện tại (Firestore + fallback ngoại tuyến - CR-COR02)
   Future<List<OrderModel>> layLichSuDonHang() async {
     final user = LoginController.currentUser;
     if (user == null) return [];
@@ -78,7 +78,7 @@ class OrderHistoryController {
     }
   }
 
-  /// Lọc đơn theo trạng thái (hỗ trợ tab Đã hủy gồm hủy tự động & hủy bởi khách - CR-HC02/CR-HT03)
+  /// Lọc đơn theo trạng thái (hỗ trợ tab Đã hủy gồm hủy tự động & hủy bởi khách - CR-COR02/CR-PER03)
   List<OrderModel> locTheoTrangThai(
       List<OrderModel> orders, String trangThai) {
     if (trangThai == 'Tất cả') return orders;
@@ -99,12 +99,12 @@ class OrderHistoryController {
     return orders.where((o) => o.trangThaiDonHang == trangThai).toList();
   }
 
-  /// Kiểm tra một đơn có đủ điều kiện hủy chủ động hay không (CR-HT03)
+  /// Kiểm tra một đơn có đủ điều kiện hủy chủ động hay không (CR-PER03)
   static bool coTheHuyDon(OrderModel order) {
     return order.trangThaiDonHang == 'Chờ chốt' && TimeHelper.truocGioChot;
   }
 
-  /// Hủy đơn hàng chủ động trước 10:00 AM, hoàn 100% tiền tạm khóa vào ví và cập nhật lại phòng gom (CR-HT03)
+  /// Hủy đơn hàng chủ động trước 10:00 AM, hoàn 100% tiền tạm khóa vào ví và cập nhật lại phòng gom (CR-PER03)
   Future<CancelOrderResult> huyDonTruocGioChot(OrderModel order) async {
     if (order.trangThaiDonHang != 'Chờ chốt') {
       return const CancelOrderResult(

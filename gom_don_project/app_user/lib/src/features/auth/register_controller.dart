@@ -35,7 +35,7 @@ class RegisterController {
     final tenChuan = tenKhachHang.trim();
     final sdtChuan = chuanHoaSoDienThoai(soDienThoai);
 
-    // Validate nghiêm ngặt (CR-HC01)
+    // Validate nghiêm ngặt (CR-COR01)
     if (tenChuan.isEmpty) return 'Vui lòng nhập họ và tên của bạn';
     if (tenChuan.length < 2) return 'Họ và tên phải có ít nhất 2 ký tự';
     if (!kiemTraSoDienThoaiHopLe(soDienThoai)) {

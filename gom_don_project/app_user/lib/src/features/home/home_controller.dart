@@ -16,7 +16,7 @@ class HomeController {
   FirebaseFirestore get _db => FirebaseFirestore.instance;
   static List<HubModel> _hubsCache = [];
 
-  /// Lấy thông tin quán ăn theo mã từ Firestore (fallback MockData - CR-HC02)
+  /// Lấy thông tin quán ăn theo mã từ Firestore (fallback MockData - CR-COR02)
   Future<MerchantModel?> layQuanTheoId(String maQuan) async {
     if (FirebaseCoreService.isInitialized) {
       try {
@@ -97,7 +97,7 @@ class HomeController {
   // PHÒNG GOM ĐƠN
   // ─────────────────────────────────────────────────────────────
 
-  /// Ánh xạ đầy đủ các cặp Hub legacy & Hub chuẩn hóa (9 Hub - CR-HC03)
+  /// Ánh xạ đầy đủ các cặp Hub legacy & Hub chuẩn hóa (9 Hub - CR-COR03)
   static List<String> getHubAliases(String hubId) {
     const aliasGroups = <List<String>>[
       ['HUB001', 'HUB_CR01'],
@@ -131,7 +131,7 @@ class HomeController {
     if (!FirebaseCoreService.isInitialized) {
       await Future.delayed(const Duration(milliseconds: 300));
 
-      // Gộp phòng nếu qua 9h30 (CR-HC02: kiểm tra lại trạng thái mới nhất, tránh gộp lặp phòng phụ)
+      // Gộp phòng nếu qua 9h30 (CR-COR02: kiểm tra lại trạng thái mới nhất, tránh gộp lặp phòng phụ)
       if (isAfter9h30 && currentHub != null) {
         final mergedRoomIds = <String>{};
         final roomsToMerge = MockData.mockRooms
@@ -169,7 +169,7 @@ class HomeController {
       if (_hubsCache.isEmpty) await _napCacheHubs();
       final allHubs = _hubsCache;
 
-      // Bước 1: Chỉ truy vấn các phòng có TrangThaiPhong == 'Đang gom' (CR-HC03: tránh full-collection scan)
+      // Bước 1: Chỉ truy vấn các phòng có TrangThaiPhong == 'Đang gom' (CR-COR03: tránh full-collection scan)
       final activeDocs1 = await _db
           .collection('rooms')
           .where('TrangThaiPhong', isEqualTo: 'Đang gom')
@@ -206,7 +206,7 @@ class HomeController {
 
       print('🔍 Tìm thấy ${allActive.length} phòng Đang gom trong phiên hôm nay từ Firestore');
 
-      // Bước 2: Gộp phòng nếu qua 9h30 (CR-HC02: bỏ qua phòng đã bị gộp thành phòng phụ trong cùng lượt)
+      // Bước 2: Gộp phòng nếu qua 9h30 (CR-COR02: bỏ qua phòng đã bị gộp thành phòng phụ trong cùng lượt)
       if (isAfter9h30 && currentHub != null && allActive.isNotEmpty) {
         bool hasMergedAny = false;
         final absorbedRoomIds = <String>{};

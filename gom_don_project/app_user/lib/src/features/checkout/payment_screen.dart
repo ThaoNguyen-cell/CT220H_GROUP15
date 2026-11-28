@@ -41,7 +41,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
         return _cart.currentRoomId!;
       }
     }
-    // CR-HC03: Tạo mã phòng đồng bộ theo ngày giao của phiên (trước 10h = hôm nay, sau 10h = ngày mai)
+    // CR-COR03: Tạo mã phòng đồng bộ theo ngày giao của phiên (trước 10h = hôm nay, sau 10h = ngày mai)
     return RoomDetailController.taoMaPhongChuan(
       _selectedHubId,
       maQuan,
@@ -266,7 +266,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
             ]),
           ),
           const SizedBox(height: 12),
-          // Minh bạch số tiền tạm khóa & phí ship thực tế theo bậc phòng gom (CR-HT02)
+          // Minh bạch số tiền tạm khóa & phí ship thực tế theo bậc phòng gom (CR-PER02)
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -362,7 +362,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
             const SizedBox(height: 14),
           ],
 
-          // Dự toán phí ship theo bậc gom đơn & Khoản tiết kiệm (CR-HT02)
+          // Dự toán phí ship theo bậc gom đơn & Khoản tiết kiệm (CR-PER02)
           _buildShippingEstimateSection(),
           const SizedBox(height: 14),
 
