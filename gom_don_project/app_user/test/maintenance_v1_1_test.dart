@@ -26,9 +26,9 @@ void main() {
   });
 
   // =========================================================================
-  // CR-HC01: VALIDATE ĐĂNG KÝ SĐT VN, MOCK USERS & AUTO-LOGIN AN TOÀN
+  // HỒI QUY LUỒNG XÁC THỰC & PHIÊN ĐĂNG NHẬP (BASELINE REGRESSION)
   // =========================================================================
-  group('CR-HC01: Hiệu chỉnh Đăng ký, Offline MockUsers & Auto-login', () {
+  group('Hồi quy luồng Xác thực & Phiên đăng nhập (Baseline Regression)', () {
     test('TC-HC01.1: Từ chối số điện thoại chứa chữ cái hoặc sai đầu số VN', () async {
       final reg = RegisterController();
       expect(RegisterController.kiemTraSoDienThoaiHopLe('abcdefghij'), isFalse);
@@ -68,9 +68,9 @@ void main() {
   });
 
   // =========================================================================
-  // CR-HC02: ĐỒNG BỘ QUÁN TRANG CHỦ, CẢNH BÁO ĐỔI QUÁN GIỎ HÀNG & LỌC LỊCH SỬ
+  // HỒI QUY LUỒNG QUÁN TRANG CHỦ, GIỎ HÀNG & LỊCH SỬ ĐƠN (BASELINE REGRESSION)
   // =========================================================================
-  group('CR-HC02: Hiệu chỉnh Quán Trang chủ, Giỏ hàng & Lọc Lịch sử đơn', () {
+  group('Hồi quy luồng Quán, Giỏ hàng & Lịch sử đơn (Baseline Regression)', () {
     test('TC-HC02.1: HomeController.layQuanTheoId tìm thấy đủ 3 quán QA001, QA002, QA003', () async {
       final home = HomeController();
       final q1 = await home.layQuanTheoId('QA001');

@@ -3,81 +3,108 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared/models/hub_model.dart';
 import 'package:shared/models/room_model.dart';
 import 'package:shared/models/order_model.dart';
+import 'package:shared/services/cutoff_policy.dart';
 import 'package:shared/services/firebase_core.dart';
 import 'package:shared/services/time_helper.dart';
 import 'package:shared/test/mock_data.dart';
 
 /// ============================================================
-/// ROOM MERGER SERVICE — Logic Ban Kinh Dong & Gop Hub
+/// ROOM MERGER SERVICE — Logic Bán Kính Động & Gộp Hub (CR-HC02)
 /// ============================================================
 
 class GopHubResult {
-  /// Phong goc sau khi da duoc cap nhat (banKinh, danhSachHubGop)
+  /// Phòng chính sau khi đã được cập nhật (banKinh, danhSachHubGop, soThanhVien)
   final RoomModel phongDaCapNhat;
 
-  /// Danh sach Hub da duoc gop vao phong nay
+  /// Danh sách Hub đã được gộp vào phòng này
   final List<HubModel> hubDaGop;
 
-  /// Tong so thanh vien sau khi gop
+  /// Tổng số thành viên sau khi gộp
   final int tongThanhVienSauGop;
 
-  /// true neu co it nhat 1 Hub duoc gop
+  /// Danh sách mã phòng phụ đã bị hấp thụ (dùng để chống gộp lặp ở HomeController)
+  final List<String> maPhongPhuDaGop;
+
+  /// true nếu có ít nhất 1 Hub được gộp
   bool get daGopDuocHub => hubDaGop.isNotEmpty;
 
   const GopHubResult({
     required this.phongDaCapNhat,
     required this.hubDaGop,
     required this.tongThanhVienSauGop,
+    this.maPhongPhuDaGop = const [],
   });
 }
 
 class RoomMergerService {
   // ─────────────────────────────────────────────────────────────
-  // CONSTANTS — Quy tac nghiep vu
+  // CONSTANTS — Quy tắc nghiệp vụ
   // ─────────────────────────────────────────────────────────────
 
-  /// Gio noi ban kinh: 9 gio 30 phut
+  /// Giờ nới bán kính: 9 giờ 30 phút
   static const int _gioNoRong = 9;
   static const int _phutNoRong = 30;
 
-  /// Ban kinh mo rong (met) sau 9h30
+  /// Bán kính mở rộng (mét) sau 9h30
   static const int banKinhMoRong = 1000;
 
-  /// Ban kinh mac dinh (met) truoc 9h30
+  /// Bán kính mặc định (mét) trước 9h30
   static const int banKinhMacDinh = 500;
 
-  /// Nguong so thanh vien toi da de gop phong: phong co <= nguongGop nguoi → du dieu kien gop
-  /// Yeu cau nghiep vu: phuong nam trong Hub <=5 nguoi thi duoc gop
-  static const int nguongGop = 6; // < 6 tuc la <= 5
+  /// Ngưỡng số thành viên tối đa để gộp phòng (< 6 tức là <= 5)
+  static const int nguongGop = 6;
+
+  /// Giới hạn cứng mảng whereIn của Cloud Firestore (tối đa 30 phần tử)
+  static const int maxWhereIn = 30;
 
   // ─────────────────────────────────────────────────────────────
-  // 1. KIEM TRA THOI GIAN
+  // 1. KIỂM TRA THỜI GIAN & TIỆN ÍCH THUẦN (CR-HC02)
   // ─────────────────────────────────────────────────────────────
 
-  /// Kiem tra gio hien tai da den 9h30 chua — dung TimeHelper de ho tro gio gia lap Dev
+  /// Kiểm tra giờ hiện tại đã đến 9h30 chưa — dùng TimeHelper để hỗ trợ giờ giả lập Dev
   static bool daDenoGioNoRong({bool giasLapNoRong = false}) {
     if (giasLapNoRong) return true;
-    // Dung TimeHelper.now (ho tro mock time cua Dev) thay vi DateTime.now()
     final now = TimeHelper.now;
     if (now.hour > _gioNoRong) return true;
     if (now.hour == _gioNoRong && now.minute >= _phutNoRong) return true;
     return false;
   }
 
-  /// Kiem tra phong co du dieu kien de chay logic gop Hub
-  /// - Da qua 9h30 (dung TimeHelper de ho tro mock time)
-  /// - Phong dang gom (chua bi huy hoac thanh cong)
-  /// NOTE: Khong con chan boi daMoRongBanKinh — phong da mo rong ban kinh
-  /// van co the tiep tuc gop Hub lan can neu chua gop.
+  /// Kiểm tra phòng có đủ điều kiện để chạy logic gộp Hub
+  /// - Đã qua 9h30
+  /// - Phòng đang gom và chưa bị gộp thành phòng phụ (maPhongChinh == null)
   static bool canNoRong(RoomModel room, {bool giasLapNoRong = false}) {
-    return daDenoGioNoRong(giasLapNoRong: giasLapNoRong) && room.dangGom;
+    final chuaBiGop = room.maPhongChinh == null || room.maPhongChinh!.isEmpty;
+    return daDenoGioNoRong(giasLapNoRong: giasLapNoRong) && room.dangGom && chuaBiGop;
+  }
+
+  /// CR-HC02: Công thức đếm tổng số phần món thống nhất giữa nhánh Online & Offline
+  /// (tính theo tổng `item.soLuong` thay vì `danhSachMonAn.length`)
+  static int tinhTongSoMon(List<OrderModel> orders) {
+    return orders.fold<int>(
+      0,
+      (total, o) => total + o.danhSachMonAn.fold<int>(0, (s, item) => s + item.soLuong),
+    );
+  }
+
+  /// CR-HC02: Kiểm tra 2 phòng có cùng phiên ngày giao hợp lệ để gộp không
+  /// (bắt buộc cả 2 phòng đều có `ngayGiao` khác rỗng và trùng khớp nhau).
+  static bool cungNgayPhienHopLe(String ngayA, String ngayB) {
+    final a = ngayA.trim();
+    final b = ngayB.trim();
+    return a.isNotEmpty && b.isNotEmpty && a == b;
+  }
+
+  /// CR-HC02: Chia lô danh sách mã phòng cho truy vấn Firestore `whereIn` (<= 30 IDs/query)
+  static List<List<T>> chiaLoTruyVan<T>(List<T> items, {int maxIn = maxWhereIn}) {
+    return CutOffPolicy.chiaLo(items, kichThuocLo: maxIn);
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 2. NOI BAN KINH
+  // 2. NỚI BÁN KÍNH
   // ─────────────────────────────────────────────────────────────
 
-  /// Noi ban kinh phong tu 500m → 1000m
+  /// Nới bán kính phòng từ 500m -> 1000m
   static RoomModel moRongBanKinh(RoomModel room) {
     final phongMoi = room.copyWith(
       banKinhHienTai: banKinhMoRong,
@@ -88,11 +115,10 @@ class RoomMergerService {
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 3. TIM HUB LAN CAN
+  // 3. TÌM HUB LÂN CẬN
   // ─────────────────────────────────────────────────────────────
 
-  /// Tim cac Hub nam trong ban kinh [banKinhMet] tu Hub goc
-  /// [allHubs]: danh sach Hub de quet (tu MockData hoac Firestore)
+  /// Tìm các Hub nằm trong bán kính [banKinhMet] từ Hub gốc
   static List<HubModel> timHubTrongBanKinh(
     HubModel hubGoc,
     double banKinhMet, {
@@ -108,44 +134,57 @@ class RoomMergerService {
       ..sort((a, b) {
         final dA = _haversine(hubGoc.viDo, hubGoc.kinhDo, a.viDo, a.kinhDo);
         final dB = _haversine(hubGoc.viDo, hubGoc.kinhDo, b.viDo, b.kinhDo);
-        return dA.compareTo(dB);
+        final cmp = dA.compareTo(dB);
+        return cmp != 0 ? cmp : a.maHub.compareTo(b.maHub);
       });
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 4. KIEM TRA & QUY TAC UU TIEN PHONG CHINH
+  // 4. QUY TẮC CHỌN PHÒNG CHÍNH TẤT ĐỊNH (STRICT WEAK ORDERING — CR-HC02)
   // ─────────────────────────────────────────────────────────────
 
-  /// Kiểm tra phòng A có ưu tiên hơn phòng B để làm PHÒNG CHÍNH hay không:
-  /// 1. Số người / số món đông hơn làm phòng chính (để giảm bớt số lượng đơn cần di chuyển).
-  /// 2. Nếu bằng số lượng -> Ưu tiên phòng được tạo trước (thời gian tạo sớm hơn).
-  static bool laPhongUuTienHon(RoomModel a, RoomModel b) {
+  /// CR-HC02: Bộ so sánh thứ tự toàn phần (total order comparator) để chọn PHÒNG CHÍNH:
+  ///   1. Số thành viên nhiều hơn đứng trước (giảm số đơn phải di chuyển).
+  ///   2. Tổng số món nhiều hơn đứng trước.
+  ///   3. Thời gian tạo sớm hơn đứng trước.
+  ///   4. Tiêu chí phân định tất định (tie-breaker): `maPhong` tăng dần theo từ điển.
+  /// Trả về < 0 nếu a ưu tiên hơn b, > 0 nếu b ưu tiên hơn a, == 0 khi cùng phòng.
+  static int soSanhUuTienPhong(RoomModel a, RoomModel b) {
     if (a.soThanhVien != b.soThanhVien) {
-      return a.soThanhVien > b.soThanhVien;
+      return b.soThanhVien.compareTo(a.soThanhVien);
     }
     if (a.tongSoMon != b.tongSoMon) {
-      return a.tongSoMon > b.tongSoMon;
+      return b.tongSoMon.compareTo(a.tongSoMon);
     }
     if (a.thoiGianTao.isNotEmpty && b.thoiGianTao.isNotEmpty) {
-      return a.thoiGianTao.compareTo(b.thoiGianTao) < 0;
+      final timeCmp = a.thoiGianTao.compareTo(b.thoiGianTao);
+      if (timeCmp != 0) return timeCmp;
+    } else if (a.thoiGianTao.isNotEmpty != b.thoiGianTao.isNotEmpty) {
+      return a.thoiGianTao.isNotEmpty ? -1 : 1;
     }
-    return false;
+    return a.maPhong.compareTo(b.maPhong);
   }
 
-  /// Lay phong "dang gom" cua Hub lan can (neu co) va du dieu kien gop
-  /// So sanh them maQuan: chi gop khi cung qua an!
+  /// Giữ tương thích ngược với caller cũ: true nếu phòng A ưu tiên hơn phòng B
+  static bool laPhongUuTienHon(RoomModel a, RoomModel b) =>
+      soSanhUuTienPhong(a, b) < 0;
+
+  /// Lấy phòng "đang gom" của Hub lân cận (nếu có) và đủ điều kiện gộp
+  /// So sánh chặt: cùng quán, cùng ngày phiên hợp lệ, chưa bị gộp thành phòng phụ và < 6 người
   static RoomModel? timPhongCanGop(
     HubModel hubLanCan,
     String ngayGiao,
-    String maQuan, // Chi gop phong cung quan an moi duoc gop
+    String maQuan,
   ) {
+    if (ngayGiao.trim().isEmpty) return null;
     try {
       return MockData.mockRooms.firstWhere(
         (r) =>
             r.maHubGoc == hubLanCan.maHub &&
-            r.ngayGiao == ngayGiao &&
+            cungNgayPhienHopLe(r.ngayGiao, ngayGiao) &&
             r.dangGom &&
-            r.maQuan == maQuan && // <<< Quan trong: phai cung ma quan
+            (r.maPhongChinh == null || r.maPhongChinh!.isEmpty) &&
+            r.maQuan == maQuan &&
             r.soThanhVien < nguongGop,
       );
     } catch (_) {
@@ -154,10 +193,13 @@ class RoomMergerService {
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 5. GOP PHONG
+  // 5. GỘP PHÒNG (OFFLINE / MOCKDATA) — CR-HC02
   // ─────────────────────────────────────────────────────────────
 
-  /// Gop phong Hub lan can vao phong Hub goc:
+  /// Gộp phòng Hub lân cận vào phòng nhận hàng (nhánh Offline/MockData):
+  /// - Di chuyển đơn hàng sang phòng chính
+  /// - Tính đúng tổng số phần món bằng `tinhTongSoMon()`
+  /// - Tính lại `phiShipThucTe` cho TOÀN BỘ đơn trong phòng chính sau khi gộp
   static RoomModel gopVaoPhong({
     required RoomModel phongNguon,
     required RoomModel phongNhanHang,
@@ -168,21 +210,35 @@ class RoomMergerService {
     );
 
     final donMoi = MockData.getOrdersByRoom(phongNhanHang.maPhong);
-    final soMonGop = donMoi
-        .fold<int>(0, (s, o) => s + o.danhSachMonAn.length);
+    final soMonGop = tinhTongSoMon(donMoi);
+    final soThanhVienMoi = phongNhanHang.soThanhVien + soDonChuyen;
+
+    // CR-HC02: Cập nhật lại phiShipThucTe cho tất cả đơn thuộc phòng chính sau khi gộp
+    for (int i = 0; i < MockData.mockOrders.length; i++) {
+      final order = MockData.mockOrders[i];
+      if (order.maPhong == phongNhanHang.maPhong) {
+        final phiShipMoi =
+            CutOffPolicy.tinhPhiShipThucTe(order.phiShipGoc, soThanhVienMoi);
+        MockData.mockOrders[i] = order.copyWith(phiShipThucTe: phiShipMoi);
+      }
+    }
 
     final idxNguon = MockData.mockRooms
         .indexWhere((r) => r.maPhong == phongNguon.maPhong);
     if (idxNguon != -1) {
       MockData.mockRooms[idxNguon] = phongNguon.copyWith(
         trangThaiPhong: 'Thành công',
-        maPhongChinh: phongNhanHang.maPhong,  // đánh dấu là phòng phụ
+        maPhongChinh: phongNhanHang.maPhong,
       );
     }
 
-    final hubGopMoi = [...phongNhanHang.danhSachHubGop, phongNguon.maHubGoc];
+    final hubGopMoi = <String>{
+      ...phongNhanHang.danhSachHubGop,
+      phongNguon.maHubGoc,
+    }.toList();
     final phongCapNhat = phongNhanHang.copyWith(
-      soThanhVien: phongNhanHang.soThanhVien + soDonChuyen,
+      banKinhHienTai: banKinhMoRong,
+      soThanhVien: soThanhVienMoi,
       tongSoMon: soMonGop,
       danhSachHubGop: hubGopMoi,
     );
@@ -195,43 +251,43 @@ class RoomMergerService {
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 6. HAM CHINH — PIPELINE GOP HUB
+  // 6. HÀM CHÍNH — PIPELINE GỘP HUB (CR-HC02)
   // ─────────────────────────────────────────────────────────────
 
-  /// Chay toan bo pipeline gop Hub cho mot phong cu the.
+  /// Chạy toàn bộ pipeline gộp Hub cho một phòng cụ thể.
   static Future<GopHubResult> chayLogicGopHub(
     RoomModel phong,
     HubModel hubGoc, {
     bool giasLapNoRong = false,
   }) async {
     if (!FirebaseCoreService.isInitialized) {
-      await Future.delayed(const Duration(milliseconds: 400));
+      await Future.delayed(const Duration(milliseconds: 200));
       if (!canNoRong(phong, giasLapNoRong: giasLapNoRong)) {
         return GopHubResult(
           phongDaCapNhat: phong,
-          hubDaGop: [],
+          hubDaGop: const [],
           tongThanhVienSauGop: phong.soThanhVien,
         );
       }
 
-      RoomModel phongHienTai = moRongBanKinh(phong);
+      final RoomModel phongHienTai = moRongBanKinh(phong);
       final hubLanCan = timHubTrongBanKinh(hubGoc, banKinhMoRong.toDouble());
 
-      if (hubLanCan.isEmpty) {
+      if (hubLanCan.isEmpty || phong.ngayGiao.trim().isEmpty) {
         return GopHubResult(
           phongDaCapNhat: phongHienTai,
-          hubDaGop: [],
+          hubDaGop: const [],
           tongThanhVienSauGop: phongHienTai.soThanhVien,
         );
       }
 
       final candidateRooms = <RoomModel>[phongHienTai];
       final ngayGiao = phong.ngayGiao;
-      final maQuan = phong.maQuan; // Chi gop cung ma quan
+      final maQuan = phong.maQuan;
 
       for (final hub in hubLanCan) {
         final phongNguon = timPhongCanGop(hub, ngayGiao, maQuan);
-        if (phongNguon != null) {
+        if (phongNguon != null && phongNguon.maPhong != phongHienTai.maPhong) {
           candidateRooms.add(phongNguon);
         }
       }
@@ -239,28 +295,31 @@ class RoomMergerService {
       if (candidateRooms.length == 1) {
         return GopHubResult(
           phongDaCapNhat: phongHienTai,
-          hubDaGop: [],
+          hubDaGop: const [],
           tongThanhVienSauGop: phongHienTai.soThanhVien,
         );
       }
 
-      // Sắp xếp chọn PHÒNG CHÍNH theo quy tắc:
-      // 1. Phòng đông người/món hơn
-      // 2. Nếu bằng nhau -> Phòng tạo trước
-      candidateRooms.sort((a, b) => laPhongUuTienHon(a, b) ? -1 : 1);
+      // CR-HC02: Sắp xếp tất định bằng strict weak ordering
+      candidateRooms.sort(soSanhUuTienPhong);
 
       final phongChinh = candidateRooms.first;
       final phongPhuList = candidateRooms.sublist(1);
 
       RoomModel phongKetQua = phongChinh;
       final List<HubModel> hubDaGop = [];
+      final List<String> maPhongPhuDaGop = [];
 
       for (final pr in phongPhuList) {
         phongKetQua = gopVaoPhong(
           phongNguon: pr,
           phongNhanHang: phongKetQua,
         );
-        final hub = MockData.mockHubs.firstWhere((h) => h.maHub == pr.maHubGoc, orElse: () => hubGoc);
+        maPhongPhuDaGop.add(pr.maPhong);
+        final hub = MockData.mockHubs.firstWhere(
+          (h) => h.maHub == pr.maHubGoc,
+          orElse: () => hubGoc,
+        );
         hubDaGop.add(hub);
       }
 
@@ -268,55 +327,45 @@ class RoomMergerService {
         phongDaCapNhat: phongKetQua,
         hubDaGop: hubDaGop,
         tongThanhVienSauGop: phongKetQua.soThanhVien,
+        maPhongPhuDaGop: maPhongPhuDaGop,
       );
     }
 
     try {
       final db = FirebaseFirestore.instance;
 
-      // 1. Lấy toàn bộ Hub từ Firestore để tìm Hub lân cận
+      // 1. Lấy toàn bộ Hub từ Firestore để tìm Hub lân cận trong 1000m
       final allHubsSnapshot = await db.collection('hubs').get();
       final allHubs = allHubsSnapshot.docs
           .map((doc) => HubModel.fromJson({...doc.data(), 'MaHub': doc.id}))
           .toList();
 
-      print('📡 Tổng Hubs từ Firestore: ${allHubs.length}');
-      print('📍 Hub gốc: ${hubGoc.maHub} (${hubGoc.tenHub}) lat=${hubGoc.viDo} lng=${hubGoc.kinhDo}');
+      final nearbyHubs = timHubTrongBanKinh(
+        hubGoc,
+        banKinhMoRong.toDouble(),
+        allHubs: allHubs,
+      );
 
-      final nearbyHubs = allHubs.where((hub) {
-        if (hub.maHub == hubGoc.maHub) return false;
-        if (!hub.dangHoatDong) return false;
-        final dist = _haversine(hubGoc.viDo, hubGoc.kinhDo, hub.viDo, hub.kinhDo);
-        print('  ↔️ Khoảng cách tới ${hub.maHub}: ${dist.toStringAsFixed(0)}m (giới hạn: ${banKinhMoRong}m)');
-        return dist <= banKinhMoRong;
-      }).toList();
-
-      print('🗺️ Hub lân cận đủ điều kiện: ${nearbyHubs.map((h) => h.maHub).toList()}');
-
-      if (nearbyHubs.isEmpty) {
-        print('⚠️ Không có Hub lân cận → chỉ mở rộng bán kính');
-        // Chỉ mở rộng bán kính phòng hiện tại
+      if (nearbyHubs.isEmpty || phong.ngayGiao.trim().isEmpty) {
         final roomRef = db.collection('rooms').doc(phong.maPhong);
-        final updatedRoom = phong.copyWith(
-          banKinhHienTai: banKinhMoRong,
-        );
+        final updatedRoom = phong.copyWith(banKinhHienTai: banKinhMoRong);
         await roomRef.update({
           'BanKinhHienTai': banKinhMoRong,
+          'banKinhHienTai': banKinhMoRong,
         });
         return GopHubResult(
           phongDaCapNhat: updatedRoom,
-          hubDaGop: [],
+          hubDaGop: const [],
           tongThanhVienSauGop: updatedRoom.soThanhVien,
         );
       }
 
-      // 2. Lấy tất cả phòng đang gom — chỉ filter 1 field để tránh Firestore composite index lỗi
-      final nearbyHubIds = nearbyHubs.map((h) => h.maHub).toList();
-      final roomsSnapshot = await db.collection('rooms')
+      // 2. Truy vấn các phòng đang gom và lọc chặt theo cùng quán + cùng ngày phiên + chưa bị gộp
+      final nearbyHubIds = nearbyHubs.map((h) => h.maHub).toSet();
+      final roomsSnapshot = await db
+          .collection('rooms')
           .where('TrangThaiPhong', isEqualTo: 'Đang gom')
           .get();
-
-      print('📦 Tổng phòng "Đang gom": ${roomsSnapshot.docs.length}');
 
       final phongNguonList = roomsSnapshot.docs
           .map((doc) => RoomModel.fromJson({...doc.data(), 'MaPhong': doc.id}))
@@ -324,117 +373,209 @@ class RoomMergerService {
             final isNearby = nearbyHubIds.contains(r.maHubGoc);
             final isSmall = r.soThanhVien < nguongGop;
             final isSameQuan = r.maQuan == phong.maQuan;
-            final isSameDay = r.ngayGiao == phong.ngayGiao || r.ngayGiao.isEmpty || phong.ngayGiao.isEmpty;
+            final isSameDay = cungNgayPhienHopLe(r.ngayGiao, phong.ngayGiao);
             final isNotSelf = r.maPhong != phong.maPhong;
-            print('  🔍 ${r.maPhong}: hub=${r.maHubGoc} nearby=$isNearby thanhVien=${r.soThanhVien}<$nguongGop=$isSmall quan=${r.maQuan}==${phong.maQuan}=$isSameQuan ngay=${r.ngayGiao}==${phong.ngayGiao}=$isSameDay');
-            return isNearby && isSmall && isSameQuan && isSameDay && isNotSelf;
+            final isNotSubRoom = r.maPhongChinh == null || r.maPhongChinh!.isEmpty;
+            return isNearby && isSmall && isSameQuan && isSameDay && isNotSelf && isNotSubRoom;
           })
           .toList();
 
-      print('✅ Phòng nguồn đủ điều kiện gộp: ${phongNguonList.map((r) => r.maPhong).toList()}');
-
       if (phongNguonList.isEmpty) {
-        // Chỉ mở rộng bán kính phòng hiện tại
         final roomRef = db.collection('rooms').doc(phong.maPhong);
-        final updatedRoom = phong.copyWith(
-          banKinhHienTai: banKinhMoRong,
-        );
+        final updatedRoom = phong.copyWith(banKinhHienTai: banKinhMoRong);
         await roomRef.update({
           'BanKinhHienTai': banKinhMoRong,
+          'banKinhHienTai': banKinhMoRong,
         });
         return GopHubResult(
           phongDaCapNhat: updatedRoom,
-          hubDaGop: [],
+          hubDaGop: const [],
           tongThanhVienSauGop: updatedRoom.soThanhVien,
         );
       }
 
-      // Chọn PHÒNG CHÍNH trong tất cả ứng viên:
-      // Quy tắc: 1. Số người/món đông hơn  2. Bằng nhau -> Phòng tạo trước
+      // CR-HC02: Chọn PHÒNG CHÍNH tất định bằng strict weak ordering
       final candidateRooms = [phong, ...phongNguonList];
-      candidateRooms.sort((a, b) => laPhongUuTienHon(a, b) ? -1 : 1);
+      candidateRooms.sort(soSanhUuTienPhong);
 
       final phongChinh = candidateRooms.first;
-      final actualSourceRooms = candidateRooms.where((r) => r.maPhong != phongChinh.maPhong).toList();
+      final actualSourceRooms =
+          candidateRooms.where((r) => r.maPhong != phongChinh.maPhong).toList();
 
-      // 3. Lấy tất cả đơn hàng của các phòng nguồn
+      // 3. Truy vấn đơn hàng của phòng nguồn theo lô whereIn <= 30 phần tử (CR-HC02)
       final phongNguonIds = actualSourceRooms.map((r) => r.maPhong).toList();
-      final List<OrderModel> sourceOrders = [];
-      QuerySnapshot<Map<String, dynamic>>? ordersSnapshot;
-
-      if (phongNguonIds.isNotEmpty) {
-        ordersSnapshot = await db.collection('orders')
-            .where('MaPhong', whereIn: phongNguonIds)
-            .get();
-        sourceOrders.addAll(ordersSnapshot.docs
-            .map((doc) => OrderModel.fromJson({...doc.data(), 'MaDonHang': doc.id})));
-      }
-
-      // 4. Lấy tất cả đơn hàng của phòng chính hiện tại để tính tổng số món ăn
-      final destOrdersSnapshot = await db.collection('orders')
-          .where('MaPhong', isEqualTo: phongChinh.maPhong)
-          .get();
-      final destOrders = destOrdersSnapshot.docs
-          .map((doc) => OrderModel.fromJson({...doc.data(), 'MaDonHang': doc.id}))
-          .toList();
-
-      // 5. Thực hiện Batch write cập nhật
-      final batch = db.batch();
-
-      // Đổi phòng cho các đơn hàng nguồn -> sang phòng chính
-      if (ordersSnapshot != null) {
-        for (final doc in ordersSnapshot.docs) {
-          batch.update(doc.reference, {'MaPhong': phongChinh.maPhong});
+      final Map<String, QueryDocumentSnapshot<Map<String, dynamic>>> sourceOrderDocs = {};
+      for (final chunk in chiaLoTruyVan(phongNguonIds)) {
+        final snap1 = await db.collection('orders').where('MaPhong', whereIn: chunk).get();
+        final snap2 = await db.collection('orders').where('maPhong', whereIn: chunk).get();
+        for (final doc in snap1.docs) {
+          sourceOrderDocs[doc.id] = doc;
+        }
+        for (final doc in snap2.docs) {
+          sourceOrderDocs[doc.id] = doc;
         }
       }
 
-      // Đánh dấu các phòng nguồn là phòng PHỤ, set maPhongChinh để tài xế không thấy
-      for (final pr in actualSourceRooms) {
-        batch.update(db.collection('rooms').doc(pr.maPhong), {
-          'TrangThaiPhong': 'Thành công',
-          'trangThaiPhong': 'Thành công',
-          'MaPhongChinh': phongChinh.maPhong,
-          'maPhongChinh': phongChinh.maPhong,
-        });
+      // 4. Truy vấn đơn hàng hiện có của phòng chính
+      final destSnap1 =
+          await db.collection('orders').where('MaPhong', isEqualTo: phongChinh.maPhong).get();
+      final destSnap2 =
+          await db.collection('orders').where('maPhong', isEqualTo: phongChinh.maPhong).get();
+      final Map<String, QueryDocumentSnapshot<Map<String, dynamic>>> destOrderDocs = {};
+      for (final doc in destSnap1.docs) {
+        destOrderDocs[doc.id] = doc;
+      }
+      for (final doc in destSnap2.docs) {
+        destOrderDocs[doc.id] = doc;
       }
 
-      // Tính toán thông tin phòng chính mới
-      final hubDaGop = nearbyHubs.where((h) => actualSourceRooms.any((pr) => pr.maHubGoc == h.maHub)).toList();
-      final hubGopMoiIds = {...phongChinh.danhSachHubGop, ...hubDaGop.map((h) => h.maHub)}.toList();
+      // 5. CR-HC02: Chốt trạng thái gộp phòng trong Firestore Transaction nguyên tử
+      //    để chống gộp trùng / ghi đè sai khi nhiều thiết bị chạy song song lúc 09:30 AM.
+      final List<RoomModel> committedSources = [];
+      int finalMemberCount = phongChinh.soThanhVien;
+      int finalTotalItems = phongChinh.tongSoMon;
+      List<String> finalHubGopIds = List<String>.from(phongChinh.danhSachHubGop);
 
-      final destCount = destOrders.isNotEmpty ? destOrders.length : phongChinh.soThanhVien;
-      final sourceCount = sourceOrders.isNotEmpty ? sourceOrders.length : actualSourceRooms.fold<int>(0, (s, r) => s + r.soThanhVien);
-      final soThanhVienMoi = (destCount + sourceCount).clamp(1, 999);
+      await db.runTransaction((transaction) async {
+        final mainRef = db.collection('rooms').doc(phongChinh.maPhong);
+        final mainSnap = await transaction.get(mainRef);
+        if (!mainSnap.exists) return;
 
-      final totalItems = [...destOrders, ...sourceOrders]
-          .fold<int>(0, (total, o) => total + o.danhSachMonAn.fold<int>(0, (s, i) => s + i.soLuong));
+        final mainData = mainSnap.data()!;
+        final mainStatus =
+            (mainData['TrangThaiPhong'] ?? mainData['trangThaiPhong'] ?? '').toString().trim();
+        final mainParent =
+            (mainData['MaPhongChinh'] ?? mainData['maPhongChinh'] ?? '').toString().trim();
+        if (mainStatus != 'Đang gom' || mainParent.isNotEmpty) {
+          return; // Phòng chính đã đóng hoặc đã bị hấp thụ bởi phiên khác
+        }
 
-      final updatedRoom = phongChinh.copyWith(
-        banKinhHienTai: banKinhMoRong,
-        soThanhVien: soThanhVienMoi,
-        tongSoMon: totalItems,
-        danhSachHubGop: hubGopMoiIds,
-      );
+        final validSources = <RoomModel>[];
+        for (final src in actualSourceRooms) {
+          final srcRef = db.collection('rooms').doc(src.maPhong);
+          final srcSnap = await transaction.get(srcRef);
+          if (!srcSnap.exists) continue;
+          final srcData = srcSnap.data()!;
+          final srcStatus =
+              (srcData['TrangThaiPhong'] ?? srcData['trangThaiPhong'] ?? '').toString().trim();
+          final srcParent =
+              (srcData['MaPhongChinh'] ?? srcData['maPhongChinh'] ?? '').toString().trim();
+          if (srcStatus == 'Đang gom' && srcParent.isEmpty) {
+            validSources.add(RoomModel.fromJson({...srcData, 'MaPhong': srcSnap.id}));
+          }
+        }
 
-      batch.update(db.collection('rooms').doc(phongChinh.maPhong), {
-        'BanKinhHienTai': banKinhMoRong,
-        'SoThanhVien': soThanhVienMoi,
-        'TongSoMon': totalItems,
-        'DanhSachHubGop': hubGopMoiIds,
+        if (validSources.isEmpty) return;
+
+        final validSourceIdSet = validSources.map((r) => r.maPhong).toSet();
+        final validSourceOrders = sourceOrderDocs.values
+            .map((doc) => OrderModel.fromJson({...doc.data(), 'MaDonHang': doc.id}))
+            .where((o) => validSourceIdSet.contains(o.maPhong))
+            .toList();
+        final destOrders = destOrderDocs.values
+            .map((doc) => OrderModel.fromJson({...doc.data(), 'MaDonHang': doc.id}))
+            .toList();
+
+        final freshMain = RoomModel.fromJson({...mainData, 'MaPhong': mainSnap.id});
+        final destCount = destOrders.isNotEmpty ? destOrders.length : freshMain.soThanhVien;
+        final sourceCount = validSourceOrders.isNotEmpty
+            ? validSourceOrders.length
+            : validSources.fold<int>(0, (s, r) => s + r.soThanhVien);
+
+        finalMemberCount = (destCount + sourceCount).clamp(1, 999);
+        finalTotalItems = tinhTongSoMon([...destOrders, ...validSourceOrders]);
+        finalHubGopIds = <String>{
+          ...freshMain.danhSachHubGop,
+          ...validSources.map((s) => s.maHubGoc),
+        }.toList();
+
+        for (final src in validSources) {
+          transaction.update(db.collection('rooms').doc(src.maPhong), {
+            'TrangThaiPhong': 'Thành công',
+            'trangThaiPhong': 'Thành công',
+            'MaPhongChinh': phongChinh.maPhong,
+            'maPhongChinh': phongChinh.maPhong,
+          });
+        }
+
+        transaction.update(mainRef, {
+          'BanKinhHienTai': banKinhMoRong,
+          'banKinhHienTai': banKinhMoRong,
+          'SoThanhVien': finalMemberCount,
+          'soThanhVien': finalMemberCount,
+          'TongSoMon': finalTotalItems,
+          'tongSoMon': finalTotalItems,
+          'DanhSachHubGop': finalHubGopIds,
+          'danhSachHubGop': finalHubGopIds,
+        });
+
+        committedSources.addAll(validSources);
       });
 
-      await batch.commit();
+      if (committedSources.isEmpty) {
+        return GopHubResult(
+          phongDaCapNhat: phong,
+          hubDaGop: const [],
+          tongThanhVienSauGop: phong.soThanhVien,
+        );
+      }
+
+      // 6. CR-HC02: Chuyển phòng & TÍNH LẠI PhiShipThucTe cho TOÀN BỘ đơn (phòng nguồn + phòng chính)
+      //    chia lô <= 450 thao tác/WriteBatch để không vấp trần 500 ops của Firestore.
+      final committedSourceIds = committedSources.map((r) => r.maPhong).toSet();
+      final Map<String, QueryDocumentSnapshot<Map<String, dynamic>>> allOrdersToUpdate = {};
+      for (final entry in destOrderDocs.entries) {
+        allOrdersToUpdate[entry.key] = entry.value;
+      }
+      for (final entry in sourceOrderDocs.entries) {
+        final data = entry.value.data();
+        final mp = (data['MaPhong'] ?? data['maPhong'] ?? '').toString();
+        if (committedSourceIds.contains(mp)) {
+          allOrdersToUpdate[entry.key] = entry.value;
+        }
+      }
+
+      for (final chunk in CutOffPolicy.chiaLo(allOrdersToUpdate.values.toList())) {
+        final batch = db.batch();
+        for (final doc in chunk) {
+          final data = doc.data();
+          final rawGoc = data['PhiShipGoc'] ?? data['phiShipGoc'];
+          final phiShipGoc = (rawGoc is num && rawGoc > 0)
+              ? rawGoc.toInt()
+              : CutOffPolicy.phiShipMacDinh;
+          final phiShipMoi =
+              CutOffPolicy.tinhPhiShipThucTe(phiShipGoc, finalMemberCount);
+          batch.update(doc.reference, {
+            'MaPhong': phongChinh.maPhong,
+            'maPhong': phongChinh.maPhong,
+            'PhiShipThucTe': phiShipMoi,
+            'phiShipThucTe': phiShipMoi,
+          });
+        }
+        await batch.commit();
+      }
+
+      final hubDaGop = nearbyHubs
+          .where((h) => committedSources.any((pr) => pr.maHubGoc == h.maHub))
+          .toList();
+      final updatedRoom = phongChinh.copyWith(
+        banKinhHienTai: banKinhMoRong,
+        soThanhVien: finalMemberCount,
+        tongSoMon: finalTotalItems,
+        danhSachHubGop: finalHubGopIds,
+      );
 
       return GopHubResult(
         phongDaCapNhat: updatedRoom,
         hubDaGop: hubDaGop,
-        tongThanhVienSauGop: soThanhVienMoi,
+        tongThanhVienSauGop: finalMemberCount,
+        maPhongPhuDaGop: committedSourceIds.toList(),
       );
     } catch (e) {
       print('❌ Lỗi chayLogicGopHub Firestore: $e');
       return GopHubResult(
         phongDaCapNhat: phong,
-        hubDaGop: [],
+        hubDaGop: const [],
         tongThanhVienSauGop: phong.soThanhVien,
       );
     }
@@ -444,7 +585,7 @@ class RoomMergerService {
   // UTILS — Haversine
   // ─────────────────────────────────────────────────────────────
 
-  /// Tinh khoang cach (met) giua 2 toa do GPS bang cong thuc Haversine
+  /// Tính khoảng cách (mét) giữa 2 tọa độ GPS bằng công thức Haversine
   static double _haversine(
       double lat1, double lng1, double lat2, double lng2) {
     const double R = 6371000;
@@ -459,7 +600,7 @@ class RoomMergerService {
 
   static double _toRad(double deg) => deg * pi / 180;
 
-  /// Khoang cach (met) giua 2 Hub — tien ich public cho UI
+  /// Khoảng cách (mét) giữa 2 Hub — tiện ích public cho UI
   static double khoangCachGiuaHub(HubModel a, HubModel b) =>
       _haversine(a.viDo, a.kinhDo, b.viDo, b.kinhDo);
 }

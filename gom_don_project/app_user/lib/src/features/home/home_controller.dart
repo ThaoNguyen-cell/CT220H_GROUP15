@@ -131,15 +131,18 @@ class HomeController {
     if (!FirebaseCoreService.isInitialized) {
       await Future.delayed(const Duration(milliseconds: 300));
 
-      // Gộp phòng nếu qua 9h30 và phòng chưa mở rộng bán kính
+      // Gộp phòng nếu qua 9h30 (CR-HC02: kiểm tra lại trạng thái mới nhất, tránh gộp lặp phòng phụ)
       if (isAfter9h30 && currentHub != null) {
-        final roomsToMerge = MockData.mockRooms.where(
-          (r) => r.dangGom && r.banKinhHienTai < 1000 // Chỉ gộp khi chưa mở rộng
-        ).toList();
-        for (var room in roomsToMerge) {
-          if (RoomMergerService.canNoRong(room)) {
-            await RoomMergerService.chayLogicGopHub(room, currentHub);
-          }
+        final mergedRoomIds = <String>{};
+        final roomsToMerge = MockData.mockRooms
+            .where((r) => r.dangGom && r.banKinhHienTai < 1000 && (r.maPhongChinh == null || r.maPhongChinh!.isEmpty))
+            .toList();
+        for (final room in roomsToMerge) {
+          if (mergedRoomIds.contains(room.maPhong)) continue;
+          final freshRoom = MockData.mockRooms.where((r) => r.maPhong == room.maPhong).firstOrNull;
+          if (freshRoom == null || !RoomMergerService.canNoRong(freshRoom)) continue;
+          final res = await RoomMergerService.chayLogicGopHub(freshRoom, currentHub);
+          mergedRoomIds.addAll(res.maPhongPhuDaGop);
         }
       }
 
@@ -203,10 +206,12 @@ class HomeController {
 
       print('🔍 Tìm thấy ${allActive.length} phòng Đang gom trong phiên hôm nay từ Firestore');
 
-      // Bước 2: Gộp phòng nếu qua 9h30 (gộp tất cả phòng đang gom < 6 người trong phiên)
+      // Bước 2: Gộp phòng nếu qua 9h30 (CR-HC02: bỏ qua phòng đã bị gộp thành phòng phụ trong cùng lượt)
       if (isAfter9h30 && currentHub != null && allActive.isNotEmpty) {
         bool hasMergedAny = false;
-        for (var room in List<RoomModel>.from(allActive)) {
+        final absorbedRoomIds = <String>{};
+        for (final room in List<RoomModel>.from(allActive)) {
+          if (absorbedRoomIds.contains(room.maPhong)) continue;
           // Bỏ qua phòng đã đủ 6 người
           if (room.soThanhVien >= RoomMergerService.nguongGop) continue;
 
@@ -219,7 +224,10 @@ class HomeController {
             print('  ➡️ Đang chạy chayLogicGopHub cho phòng ${room.maPhong} (hub=${hubGocRoom.maHub})');
             final result = await RoomMergerService.chayLogicGopHub(room, hubGocRoom);
             print('  ✅ Kết quả: daGopDuocHub=${result.daGopDuocHub} soTV=${result.tongThanhVienSauGop}');
-            if (result.daGopDuocHub) hasMergedAny = true;
+            if (result.daGopDuocHub) {
+              hasMergedAny = true;
+              absorbedRoomIds.addAll(result.maPhongPhuDaGop);
+            }
           }
         }
 

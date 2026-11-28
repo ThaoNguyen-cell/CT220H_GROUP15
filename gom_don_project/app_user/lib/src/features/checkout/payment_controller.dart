@@ -67,6 +67,12 @@ class PaymentController {
   static const int maxFirestoreBatchOps = 450;
   FirebaseFirestore get _db => FirebaseFirestore.instance;
 
+  /// CR-HC03: Đọc số dư ví an toàn từ document Firestore (thiếu trường coi như 0đ, KHÔNG fallback 500.000đ)
+  static double docSoDuViAnToan(Map<String, dynamic> userData) {
+    final raw = userData['SoDuVi'] ?? userData['soDuVi'];
+    return raw is num ? raw.toDouble() : 0.0;
+  }
+
   /// Tính phí ship thực tế của mỗi đơn hàng dựa trên số lượng thành viên trong phòng gom:
   /// - Nếu >= 6 người (6-10 người) ➔ FREESHIP (Phí ship thực tế = 0đ)
   /// - Nếu 1 người ➔ Phí ship gốc (30,000đ)
@@ -298,12 +304,12 @@ class PaymentController {
           });
         } else {
           final userData = userSnapshot.data()!;
-          final currentBalance = (userData['SoDuVi'] ?? 500000.0).toDouble();
+          final currentBalance = docSoDuViAnToan(userData);
           final rem = currentBalance - soTienTamKhoa;
           if (rem < 0) {
             throw Exception('Số dư ví không đủ để thực hiện giao dịch này!');
           }
-          transaction.update(userRef, {'SoDuVi': rem});
+          transaction.update(userRef, {'SoDuVi': rem, 'soDuVi': rem});
         }
 
         // 3. Cập nhật phòng gom
