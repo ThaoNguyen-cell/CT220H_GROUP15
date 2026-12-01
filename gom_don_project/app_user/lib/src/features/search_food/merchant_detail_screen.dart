@@ -18,17 +18,66 @@ class MerchantDetailScreen extends StatefulWidget {
 class _MerchantDetailScreenState extends State<MerchantDetailScreen> {
   final _cart = CartController.instance;
 
+  bool get _laQuanTrongGio => _cart.merchant?.maQuan == widget.merchant.maQuan;
+
   @override
   void initState() {
     super.initState();
-    _cart.setMerchant(widget.merchant);
+    // CR-COR02: Không tự động xóa giỏ hàng quán cũ khi chỉ mới mở xem thực đơn quán mới
+    if (_cart.isEmpty) {
+      _cart.setMerchant(widget.merchant);
+    }
   }
 
-  void _themMon(FoodItem food) {
+  Future<void> _themMon(FoodItem food) async {
+    if (_cart.khacQuanDangChon(widget.merchant)) {
+      final tenQuanCu = _cart.merchant?.tenQuan ?? 'quán trước đó';
+      final soMonCu = _cart.tongSoLuong;
+      final xacNhan = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 26),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text('Đổi quán trong giỏ hàng?',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+          content: Text(
+            'Giỏ hàng hiện đang có $soMonCu món từ "$tenQuanCu".\n'
+            'Mỗi phòng gom chỉ áp dụng cho 1 quán. Bạn có muốn xóa giỏ cũ để thêm món của "${widget.merchant.tenQuan}" không?',
+            style: const TextStyle(fontSize: 13, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Giữ giỏ cũ'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Đổi quán & thêm'),
+            ),
+          ],
+        ),
+      );
+      if (xacNhan != true || !mounted) return;
+      _cart.setMerchant(widget.merchant, xacNhanXoaGioCu: true);
+    } else if (_cart.merchant?.maQuan != widget.merchant.maQuan) {
+      _cart.setMerchant(widget.merchant);
+    }
     setState(() => _cart.themMon(food));
   }
 
   void _botMon(FoodItem food) {
+    if (!_laQuanTrongGio) return;
     setState(() => _cart.botMon(food.maMon));
   }
 
@@ -189,8 +238,10 @@ class _MerchantDetailScreenState extends State<MerchantDetailScreen> {
   }
 
   Widget _buildFoodItem(FoodItem food) {
-    final soLuong = _cart.getSoLuong(food.maMon);
-    final ghiChu = _cart.items.where((i) => i.maMon == food.maMon).firstOrNull?.ghiChuMon;
+    final soLuong = _laQuanTrongGio ? _cart.getSoLuong(food.maMon) : 0;
+    final ghiChu = _laQuanTrongGio
+        ? _cart.items.where((i) => i.maMon == food.maMon).firstOrNull?.ghiChuMon
+        : null;
 
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),

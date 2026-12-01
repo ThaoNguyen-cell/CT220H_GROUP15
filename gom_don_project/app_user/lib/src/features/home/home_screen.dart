@@ -379,8 +379,9 @@ class _HomeScreenState extends State<HomeScreen> {
   // ACTION: Chọn quán
   // ─────────────────────────────────────────────────────────────
 
-  void _chonQuan(String merchantId) {
-    final merchant = MockData.getMerchantById(merchantId);
+  Future<void> _chonQuan(String merchantId) async {
+    final merchant = await _controller.layQuanTheoId(merchantId);
+    if (!mounted) return;
     if (merchant != null) {
       Navigator.push(
         context,

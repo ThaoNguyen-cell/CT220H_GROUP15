@@ -1,6 +1,6 @@
 name: app_user
 description: Phân hệ Người dùng - App đặt món & gom đơn cho khách hàng (GomĐơn)
-version: 1.0.0+1
+version: 1.1.0+2
 publish_to: 'none'
 
 environment:

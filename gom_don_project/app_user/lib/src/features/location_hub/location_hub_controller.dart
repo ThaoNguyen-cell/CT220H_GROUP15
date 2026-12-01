@@ -43,7 +43,7 @@ class LocationHubController {
   static const String _addressKey = 'user_detailed_address';
   static const String _userLatKey = 'user_lat';
   static const String _userLngKey = 'user_lng';
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
 
   // Tọa độ người dùng — được cập nhật sau khi lấy GPS thật
   double? _userLat;

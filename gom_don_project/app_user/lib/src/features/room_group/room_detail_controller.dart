@@ -13,7 +13,13 @@ import '../../core/utils/room_merger_service.dart';
 /// Controller: Tìm hoặc tạo Phòng Gom Đơn + Quản lý bán kính động
 class RoomDetailController {
   Timer? _mergerTimer;
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
+
+  /// Tạo mã phòng gom chuẩn hóa theo ngày phiên giao hàng (CR-COR03)
+  static String taoMaPhongChuan(String maHub, String maQuan, {String? ngayGiao}) {
+    final ngayPhien = ngayGiao ?? TimeHelper.tinhNgayGiao();
+    return 'PHONG_${maHub}_${maQuan}_$ngayPhien';
+  }
 
   /// Lấy maHub đã lưu trong SharedPreferences
   Future<String> layMaHubDaLuu() async {
@@ -43,42 +49,38 @@ class RoomDetailController {
   /// Nguyên tắc GomĐơn: 1 Phòng = 1 Hub + 1 Quán
   /// Nếu không có → tự tạo phòng mới
   Future<RoomModel> timHoacTaoPhong(String maHub, {String maQuan = 'QA001', String? tenQuan}) async {
-    final ngayGiao = TimeHelper.tinhNgayGiao();
-    // Ngày thực tế hôm nay (không bị ảnh hưởng bởi giờ chốt)
-    final realNow = DateTime.now();
-    final ngayHom = '${realNow.year}-${realNow.month.toString().padLeft(2, '0')}-${realNow.day.toString().padLeft(2, '0')}';
-    // Dùng ngày hôm nay thực tế để tạo/tìm phòng, tránh bị lệch sang ngày mai sau 10h
-    final ngaySuDung = ngayHom;
+    // CR-COR03: Đồng bộ ngày phiên giao hàng theo mốc chốt 10:00 AM (trước 10h = hôm nay, sau 10h = ngày mai)
+    final ngaySuDung = TimeHelper.tinhNgayGiao();
+    final maPhongChuan = taoMaPhongChuan(maHub, maQuan, ngayGiao: ngaySuDung);
 
     if (!FirebaseCoreService.isInitialized) {
-      await Future.delayed(const Duration(milliseconds: 600));
-        try {
-          return MockData.mockRooms.firstWhere(
-            (r) => r.maHubGoc == maHub && r.maQuan == maQuan && r.ngayGiao == ngaySuDung && r.dangGom,
-          );
-        } catch (_) {
-          // Sinh PIN 4 số ngẫu nhiên, đảm bảo khác nhau giữa các phòng
-          final pinNgauNhien = (1000 + Random().nextInt(9000)).toString();
-          final phongMoi = RoomModel(
-            maPhong: 'PHONG_${maHub}_${maQuan}_$ngaySuDung',
-            maHubGoc: maHub,
-            maQuan: maQuan,
-            tenQuan: tenQuan ?? 'Quán ăn đối tác',
-            thoiGianTao: TimeHelper.now.toIso8601String(),
-            ngayGiao: ngaySuDung,
-            banKinhHienTai: 500,
-            trangThaiPhong: 'Đang gom',
-            maPinChuyen: pinNgauNhien,
-            soThanhVien: 0,
-            tongSoMon: 0,
-          );
-          MockData.mockRooms.add(phongMoi);
-          return phongMoi;
-        }
+      await Future.delayed(const Duration(milliseconds: 250));
+      try {
+        return MockData.mockRooms.firstWhere(
+          (r) => r.maHubGoc == maHub && r.maQuan == maQuan && r.ngayGiao == ngaySuDung && r.dangGom,
+        );
+      } catch (_) {
+        final pinNgauNhien = (1000 + Random().nextInt(9000)).toString();
+        final phongMoi = RoomModel(
+          maPhong: maPhongChuan,
+          maHubGoc: maHub,
+          maQuan: maQuan,
+          tenQuan: tenQuan ?? 'Quán ăn đối tác',
+          thoiGianTao: TimeHelper.now.toIso8601String(),
+          ngayGiao: ngaySuDung,
+          banKinhHienTai: 500,
+          trangThaiPhong: 'Đang gom',
+          maPinChuyen: pinNgauNhien,
+          soThanhVien: 0,
+          tongSoMon: 0,
+        );
+        MockData.mockRooms.add(phongMoi);
+        return phongMoi;
+      }
     }
 
     try {
-      final maPhong = 'PHONG_${maHub}_${maQuan}_$ngaySuDung';
+      final maPhong = maPhongChuan;
       final existingDoc = await _db.collection('rooms').doc(maPhong).get();
       if (existingDoc.exists) {
         return RoomModel.fromJson({...existingDoc.data()!, 'MaPhong': existingDoc.id});
@@ -97,8 +99,6 @@ class RoomDetailController {
         return RoomModel.fromJson({...doc.data(), 'MaPhong': doc.id});
       }
 
-      // Tạo phòng mới trên Firestore với maPhong chuẩn hóa (ngày hôm nay thực tế)
-      // Sinh PIN 4 số ngẫu nhiên riêng biệt cho từng phòng
       final pinNgauNhien = (1000 + Random().nextInt(9000)).toString();
       final phongMoi = RoomModel(
         maPhong: maPhong,
@@ -120,18 +120,21 @@ class RoomDetailController {
     } catch (e) {
       print('❌ Lỗi timHoacTaoPhong Firestore: $e');
       return RoomModel(
-        maPhong: 'PHONG_ERROR',
+        maPhong: maPhongChuan,
         maHubGoc: maHub,
         maQuan: maQuan,
         tenQuan: tenQuan,
         thoiGianTao: TimeHelper.now.toIso8601String(),
-        ngayGiao: ngaySuDung, // Dùng ngày thực tế, không phải tinhNgayGiao() có thể là ngày mai
+        ngayGiao: ngaySuDung,
       );
     }
   }
 
-  /// Lấy danh sách đơn hàng trong phòng 100% từ Firestore
+  /// Lấy danh sách đơn hàng trong phòng (hỗ trợ cả Firestore & chế độ offline)
   Future<List<OrderModel>> layDanhSachDon(String maPhong) async {
+    if (!FirebaseCoreService.isInitialized) {
+      return MockData.getOrdersByRoom(maPhong);
+    }
     try {
       final snapshot = await _db
           .collection('orders')
@@ -144,7 +147,7 @@ class RoomDetailController {
           .toList();
     } catch (e) {
       print('❌ Lỗi layDanhSachDon Firestore: $e');
-      return [];
+      return MockData.getOrdersByRoom(maPhong);
     }
   }
 

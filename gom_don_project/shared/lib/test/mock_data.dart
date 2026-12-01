@@ -102,10 +102,53 @@ class MockData {
   ];
 
   // ─────────────────────────────────────────────────────────
-  // 2. DANH SÁCH NGƯỜI DÙNG / KHÁCH HÀNG (4 users)
+  // 2. DANH SÁCH NGƯỜI DÙNG / KHÁCH HÀNG (4 users - CR-COR01)
   // ─────────────────────────────────────────────────────────
   static final List<UserModel> mockUsers = [
-    
+    UserModel(
+      maKhachHang: 'KH001',
+      tenKhachHang: 'Nguyễn Văn An',
+      soDienThoai: '0901234567',
+      email: 'nguyenvanan@gomdon.vn',
+      soDuVi: 500000.0,
+      trangThaiVi: 'connected',
+      maHubDaChon: 'HUB001',
+      luaChonMacDinh: 'Chắc chắn ăn',
+      matKhau: '123456',
+    ),
+    UserModel(
+      maKhachHang: 'KH002',
+      tenKhachHang: 'Trần Thị Bích',
+      soDienThoai: '0912345678',
+      email: 'tranthibich@gomdon.vn',
+      soDuVi: 450000.0,
+      trangThaiVi: 'connected',
+      maHubDaChon: 'HUB001',
+      luaChonMacDinh: 'Đảm bảo rẻ',
+      matKhau: '123456',
+    ),
+    UserModel(
+      maKhachHang: 'KH003',
+      tenKhachHang: 'Lê Minh Châu',
+      soDienThoai: '0923456789',
+      email: 'leminhchau@gomdon.vn',
+      soDuVi: 300000.0,
+      trangThaiVi: 'connected',
+      maHubDaChon: 'HUB002',
+      luaChonMacDinh: 'Đảm bảo rẻ',
+      matKhau: '123456',
+    ),
+    UserModel(
+      maKhachHang: 'KH004',
+      tenKhachHang: 'Phạm Quốc Dũng',
+      soDienThoai: '0934567890',
+      email: 'phamquocdung@gomdon.vn',
+      soDuVi: 600000.0,
+      trangThaiVi: 'connected',
+      maHubDaChon: 'HUB_CR01',
+      luaChonMacDinh: 'Chắc chắn ăn',
+      matKhau: '123456',
+    ),
   ];
 
   // ─────────────────────────────────────────────────────────
@@ -170,8 +213,66 @@ class MockData {
         ),
       ],
     ),
-    
-    
+    MerchantModel(
+      maQuan: 'QA002',
+      tenQuan: 'Trà Sữa KOI Thé',
+      email: 'merchant2@gomdon.vn',
+      diaChi: '209 Đường 30/4, Ninh Kiều, Cần Thơ',
+      tuyenGiaoHang: 'Ninh Kiều → Hưng Lợi → Cái Răng',
+      tyLeChietKhau: 0.15,
+      danhGia: 4.9,
+      dangHoatDong: true,
+      thucDon: [
+        FoodItem(
+          maMon: 'M005',
+          tenMon: 'Trà sữa Lục Trà Trân Châu Hoàng Kim',
+          giaTien: 48000,
+          moTa: 'Lục trà thanh mát kết hợp trân châu hoàng kim dẻo ngọt',
+        ),
+        FoodItem(
+          maMon: 'M006',
+          tenMon: 'Trà sữa Ô Long Macchiato',
+          giaTien: 52000,
+          moTa: 'Trà ô long nướng thơm đậm cùng lớp kem macchiato béo mịn',
+        ),
+        FoodItem(
+          maMon: 'M007',
+          tenMon: 'Hồng Trà Mật Ong',
+          giaTien: 36000,
+          moTa: 'Hồng trà ủ lạnh pha mật ong nguyên chất dịu nhẹ',
+        ),
+      ],
+    ),
+    MerchantModel(
+      maQuan: 'QA003',
+      tenQuan: 'Bún Bò Huế Chị Ba',
+      email: 'merchant3@gomdon.vn',
+      diaChi: '112 Mậu Thân, Ninh Kiều, Cần Thơ',
+      tuyenGiaoHang: 'Ninh Kiều → Cái Răng → KCN Hưng Phú',
+      tyLeChietKhau: 0.12,
+      danhGia: 4.7,
+      dangHoatDong: true,
+      thucDon: [
+        FoodItem(
+          maMon: 'M008',
+          tenMon: 'Bún Bò Huế Đặc Biệt',
+          giaTien: 55000,
+          moTa: 'Tô đầy đủ tái, nạm, gân, chả cua và giò heo hầm mềm',
+        ),
+        FoodItem(
+          maMon: 'M009',
+          tenMon: 'Bún Bò Tái Nạm',
+          giaTien: 42000,
+          moTa: 'Nước dùng sả ớt chuẩn vị Huế, thịt bò tái nạm thái mỏng',
+        ),
+        FoodItem(
+          maMon: 'M010',
+          tenMon: 'Bún Chả Cua',
+          giaTien: 38000,
+          moTa: 'Chả cua nhà làm thơm ngọt, kèm rau sống tươi',
+        ),
+      ],
+    ),
   ];
 
   // ─────────────────────────────────────────────────────────
@@ -420,7 +521,12 @@ class MockData {
     if (mockUsers.any((u) => u.soDienThoai == soDienThoai)) {
       return false;
     }
-    final maKhachHang = 'KH00${mockUsers.length + 1}';
+    int maxNum = 0;
+    for (final u in mockUsers) {
+      final parsed = int.tryParse(u.maKhachHang.replaceAll(RegExp(r'[^0-9]'), ''));
+      if (parsed != null && parsed > maxNum) maxNum = parsed;
+    }
+    final maKhachHang = 'KH${(maxNum + 1).toString().padLeft(3, '0')}';
     final newUser = UserModel(
       maKhachHang: maKhachHang,
       tenKhachHang: tenKhachHang,

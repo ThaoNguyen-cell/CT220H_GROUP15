@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../core/utils/address_helper.dart';
 import '../location_hub/location_hub_controller.dart';
+import '../room_group/room_detail_controller.dart';
 import '../search_food/cart_controller.dart';
 import '../auth/login_controller.dart';
 import 'payment_controller.dart';
@@ -29,27 +30,52 @@ class _PaymentScreenState extends State<PaymentScreen> {
   int get _soTienTamKhoa => _tongTienMon + _phiShipGoc;
 
   String _selectedHubId = 'HUB_CR01';
+  int _soThanhVienHienTai = 0;
 
   String get _maPhong {
     final maQuan = _cart.merchant?.maQuan ?? 'QA001';
+    final ngayGiao = TimeHelper.tinhNgayGiao();
     if (_cart.currentRoomId != null && _cart.currentRoomId!.isNotEmpty) {
-      if (_cart.currentRoomId!.contains(maQuan)) {
+      if (_cart.currentRoomId!.contains(maQuan) &&
+          _cart.currentRoomId!.contains(ngayGiao)) {
         return _cart.currentRoomId!;
       }
     }
-    // Dùng ngày hôm nay thực tế (DateTime.now()) để tạo maPhong nhất quán,
-    // tránh bị lệch sang ngày mai sau 10h bởi tinhNgayGiao()
-    final now = DateTime.now();
-    final ngayHom = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-    return 'PHONG_${_selectedHubId}_${maQuan}_$ngayHom';
+    // CR-COR03: Tạo mã phòng đồng bộ theo ngày giao của phiên (trước 10h = hôm nay, sau 10h = ngày mai)
+    return RoomDetailController.taoMaPhongChuan(
+      _selectedHubId,
+      maQuan,
+      ngayGiao: ngayGiao,
+    );
   }
+
+  ShippingEstimate get _duToanShip => PaymentController.uocTinhPhiShipGom(
+        phiShipGoc: _phiShipGoc,
+        soThanhVienHienTai: _soThanhVienHienTai,
+      );
 
   final _diaChiCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+    _luaChon = LoginController.currentUser?.luaChonMacDinh ?? 'Chắc chắn ăn';
     _loadSavedAddress();
+    TimeHelper.timeNotifier.addListener(_onTimeChanged);
+  }
+
+  void _onTimeChanged() {
+    if (mounted) {
+      setState(() {});
+      _loadRoomMemberCount();
+    }
+  }
+
+  Future<void> _loadRoomMemberCount() async {
+    final count = await _controller.laySoThanhVienPhong(_maPhong);
+    if (mounted) {
+      setState(() => _soThanhVienHienTai = count);
+    }
   }
 
   Future<void> _loadSavedAddress() async {
@@ -64,11 +90,13 @@ class _PaymentScreenState extends State<PaymentScreen> {
           _selectedHubId = savedHub;
         }
       });
+      await _loadRoomMemberCount();
     }
   }
 
   @override
   void dispose() {
+    TimeHelper.timeNotifier.removeListener(_onTimeChanged);
     _diaChiCtrl.dispose();
     super.dispose();
   }
@@ -181,7 +209,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
     if (!mounted) return;
     if (ketQua.success) {
       _cart.clearCart(); // Xóa giỏ hàng sau khi đặt thành công
-      _showSuccessDialog(ketQua.maDonHang!, ketQua.maXacThuc!);
+      _showSuccessDialog(ketQua);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(ketQua.message), backgroundColor: AppColors.error),
@@ -189,25 +217,35 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
   }
 
-  void _showSuccessDialog(String maDon, String maPin) {
+  void _showSuccessDialog(PlaceOrderResult ketQua) {
+    final maDon = ketQua.maDonHang ?? '';
+    final maPin = ketQua.maXacThuc ?? '';
+    final soTienKhoa = ketQua.soTienTamKhoa ?? _soTienTamKhoa;
+    final phiShipThucTe = ketQua.phiShipThucTe ?? _phiShipGoc;
+    final tienTietKiem = ketQua.tienTietKiemDuKien ?? 0;
+    final soTV = ketQua.soThanhVienPhong ?? 1;
+
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Column(children: [
-          Icon(Icons.check_circle, color: AppColors.success, size: 64),
+          Icon(Icons.check_circle, color: AppColors.success, size: 60),
           SizedBox(height: 8),
           Text('Đặt hàng thành công!', textAlign: TextAlign.center,
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         ]),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           Text('Mã đơn: $maDon',
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-          const SizedBox(height: 16),
+            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+          if (ketQua.maPhong != null)
+            Text('Phòng gom: ${ketQua.maPhong}',
+              style: const TextStyle(color: AppColors.primary, fontSize: 11, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 14),
           // Mã PIN
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: AppColors.primary.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
@@ -216,38 +254,45 @@ class _PaymentScreenState extends State<PaymentScreen> {
             child: Column(children: [
               const Text('🔐 Mã PIN xác nhận giao hàng',
                 style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Text(maPin, style: const TextStyle(
-                fontSize: 40, fontWeight: FontWeight.bold,
+                fontSize: 36, fontWeight: FontWeight.bold,
                 color: AppColors.primary, letterSpacing: 10,
               )),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               const Text('Đưa mã này cho tài xế khi nhận đồ',
                 style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
                 textAlign: TextAlign.center),
             ]),
           ),
           const SizedBox(height: 12),
-          // Số tiền tạm khóa
+          // Minh bạch số tiền tạm khóa & phí ship thực tế theo bậc phòng gom (CR-PER02)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppColors.warning.withValues(alpha: 0.1),
+              color: AppColors.warning.withValues(alpha: 0.09),
               borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
             ),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const Icon(Icons.lock, color: AppColors.warning, size: 18),
-              const SizedBox(width: 8),
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(TimeHelper.formatVND(_soTienTamKhoa),
-                  style: const TextStyle(color: AppColors.warning,
-                      fontWeight: FontWeight.bold, fontSize: 16)),
-                const Text('đã được tạm khóa trong ví',
-                  style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-              ]),
+            child: Column(children: [
+              _buildRow('Tạm khóa ví:', TimeHelper.formatVND(soTienKhoa),
+                  isBold: true, color: AppColors.warning),
+              _buildRow(
+                'Ship tạm tính ($soTV người):',
+                phiShipThucTe == 0 ? 'FREESHIP (0đ)' : TimeHelper.formatVND(phiShipThucTe),
+                isBold: true,
+                color: AppColors.success,
+              ),
+              if (tienTietKiem > 0)
+                _buildRow(
+                  'Dự kiến hoàn ví lúc 10:00:',
+                  '+${TimeHelper.formatVND(tienTietKiem)}',
+                  isBold: true,
+                  color: AppColors.primary,
+                ),
             ]),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           // Thông báo về chốt đơn
           Container(
             padding: const EdgeInsets.all(10),
@@ -255,9 +300,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
               color: AppColors.info.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Text(
-              'ℹ️ Đúng 10:00 sáng, hệ thống sẽ tự động chốt đơn và giải phóng tiền ship thừa về ví bạn.',
-              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+            child: Text(
+              'ℹ️ Phiên giao ngày ${ketQua.ngayGiao ?? TimeHelper.tinhNgayGiao()} — Đúng 10:00 sáng hệ thống tự động chốt đơn và hoàn tiền ship thừa về ví.',
+              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
               textAlign: TextAlign.center,
             ),
           ),
@@ -317,13 +362,32 @@ class _PaymentScreenState extends State<PaymentScreen> {
             const SizedBox(height: 14),
           ],
 
+          // Dự toán phí ship theo bậc gom đơn & Khoản tiết kiệm (CR-PER02)
+          _buildShippingEstimateSection(),
+          const SizedBox(height: 14),
+
           // Tóm tắt tài chính
           _buildSection('💰 Tóm tắt tài chính', [
             _buildRow('Tiền món ăn', TimeHelper.formatVND(_tongTienMon)),
-            _buildRow('Phí ship (đi một mình)', TimeHelper.formatVND(_phiShipGoc),
+            _buildRow('Phí ship gốc (đi lẻ 1 người)', TimeHelper.formatVND(_phiShipGoc),
                 color: AppColors.textSecondary),
+            _buildRow(
+              'Phí ship dự kiến (${_duToanShip.soThanhVienSauKhiThamGia} người)',
+              _duToanShip.daDatFreeship
+                  ? 'FREESHIP (0đ)'
+                  : TimeHelper.formatVND(_duToanShip.phiShipDuKien),
+              isBold: true,
+              color: AppColors.success,
+            ),
+            if (_duToanShip.tienTietKiemDuKien > 0)
+              _buildRow(
+                '🎁 Hoàn lại ví lúc 10:00 (dự kiến)',
+                '+${TimeHelper.formatVND(_duToanShip.tienTietKiemDuKien)}',
+                isBold: true,
+                color: AppColors.primary,
+              ),
             const Divider(height: 16),
-            _buildRow('💰 Tạm khóa ví', TimeHelper.formatVND(_soTienTamKhoa),
+            _buildRow('💰 Tạm khóa ví tối đa', TimeHelper.formatVND(_soTienTamKhoa),
                 isBold: true, color: AppColors.warning),
             const SizedBox(height: 4),
             _buildRow('Số dư ví hiện tại',
@@ -357,8 +421,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Địa chỉ nhận hàng cá nhân (Bắt buộc):',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                const Expanded(
+                  child: Text('Địa chỉ nhận hàng cá nhân (Bắt buộc):',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                ),
+                const SizedBox(width: 6),
                 Row(
                   children: [
                     GestureDetector(
@@ -456,6 +523,92 @@ class _PaymentScreenState extends State<PaymentScreen> {
           ),
           const SizedBox(height: 16),
         ]),
+      ),
+    );
+  }
+
+  Widget _buildShippingEstimateSection() {
+    final est = _duToanShip;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: est.daDatFreeship
+              ? [const Color(0xFFECFDF5), const Color(0xFFD1FAE5)]
+              : [const Color(0xFFEFF6FF), const Color(0xFFDBEAFE)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: (est.daDatFreeship ? AppColors.success : AppColors.primary)
+              .withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                est.daDatFreeship ? Icons.celebration : Icons.savings_outlined,
+                color: est.daDatFreeship ? AppColors.success : AppColors.primary,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Dự toán tiết kiệm theo bậc GomĐơn',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: est.daDatFreeship ? AppColors.success : AppColors.primary,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '${est.soThanhVienSauKhiThamGia}/${ShippingEstimate.nguongFreeship} người',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: est.tyLeLapDay,
+              minHeight: 8,
+              backgroundColor: Colors.white,
+              valueColor: AlwaysStoppedAnimation<Color>(
+                est.daDatFreeship ? AppColors.success : AppColors.primary,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            est.daDatFreeship
+                ? '🎉 Phòng đã đạt mốc FREESHIP! Bạn tiết kiệm trọn ${TimeHelper.formatVND(est.phiShipGoc)} phí ship.'
+                : 'Phòng hiện có ${est.soThanhVienHienTai} người → khi bạn tham gia sẽ là ${est.soThanhVienSauKhiThamGia} người '
+                  '(ship còn ${TimeHelper.formatVND(est.phiShipDuKien)}). '
+                  'Chỉ cần thêm ${est.conThieuDeFreeship} người nữa để FREESHIP 0đ!',
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.textPrimary,
+              height: 1.4,
+            ),
+          ),
+        ],
       ),
     );
   }

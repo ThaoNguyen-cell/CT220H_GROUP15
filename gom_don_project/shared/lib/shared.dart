@@ -9,5 +9,6 @@ export 'models/driver_model.dart';
 export 'models/wallet_transaction_model.dart';
 export 'services/firebase_core.dart';
 export 'services/time_helper.dart';
+export 'services/cutoff_policy.dart';
 export 'services/cutoff_service.dart';
 export 'widgets/dev_time_bar.dart';

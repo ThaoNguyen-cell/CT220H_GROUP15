@@ -4,6 +4,7 @@ import 'package:shared/models/hub_model.dart';
 import 'package:shared/models/room_model.dart';
 import 'package:shared/models/order_model.dart';
 import 'package:shared/test/mock_data.dart';
+import '../auth/login_controller.dart';
 import '../search_food/cart_controller.dart';
 import 'room_detail_controller.dart';
 import '../../core/app_colors.dart';
@@ -156,7 +157,7 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
                     : ListView.builder(
                         padding: const EdgeInsets.all(16),
                         itemCount: _orders.length,
-                        itemBuilder: (_, i) => _buildMemberCard(_orders[i]),
+                        itemBuilder: (_, i) => _buildMemberCard(_orders[i], i),
                       ),
               ),
 
@@ -270,7 +271,17 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
     );
   }
 
-  Widget _buildMemberCard(OrderModel order) {
+  Widget _buildMemberCard(OrderModel order, int index) {
+    // CR-COR02: An toàn chuỗi rỗng & bảo mật ẩn danh tên thành viên khác trong phòng gom
+    final isMe = LoginController.currentUser != null &&
+        order.maKhachHang == LoginController.currentUser!.maKhachHang;
+    final displayName = isMe
+        ? '${order.tenKhachHang.isNotEmpty ? order.tenKhachHang : "Bạn"} (Bạn)'
+        : 'Thành viên #${index + 1} (Ẩn danh)';
+    final avatarChar = isMe
+        ? (order.tenKhachHang.trim().isNotEmpty ? order.tenKhachHang.trim()[0].toUpperCase() : 'B')
+        : '#${index + 1}';
+
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
@@ -282,13 +293,19 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
       ),
       child: Row(children: [
         CircleAvatar(
-          backgroundColor: AppColors.primary.withValues(alpha: 0.1),
-          child: Text(order.tenKhachHang[0],
-            style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold)),
+          backgroundColor: isMe
+              ? AppColors.primary
+              : AppColors.primary.withValues(alpha: 0.1),
+          child: Text(avatarChar,
+            style: TextStyle(
+              color: isMe ? Colors.white : AppColors.primary,
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+            )),
         ),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(order.tenKhachHang,
+          Text(displayName,
             style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
           Text(order.tenQuan,
             style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
